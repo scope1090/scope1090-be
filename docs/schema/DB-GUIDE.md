@@ -52,6 +52,7 @@ DB는 MySQL 8, 데이터베이스는 2개입니다.
 | `phase`        | VARCHAR(8)  | O    | processor가 계산한 비행 단계(예: 지상/상승/순항/하강). 수신 원본에는 없는 **파생 값**    |
 | `flags`        | VARCHAR(64) | O    | processor가 붙인 품질 표시(예: 보정/의심 값). 쉼표로 구분한 짧은 문자열              |
 | `source`       | VARCHAR(16) | X    | 데이터 출처(예: adsb_fi, adsb_lol, replay). 소스가 바뀌어도 이력에서 구분하려는 용도 |
+| `sig_type`     | VARCHAR(16) | O    | 신호 종류(예: adsb_icao, adsb_icao_nt, mlat). 소스가 주지 않으면 NULL. 키 충돌 출처와 튄 점(MLAT 등) 확인용 |
 | `late`         | TINYINT(1)  | X    | 1이면 **순서보다 늦게 도착한 점**. 기본 0                                  |
 
 **키와 인덱스: `PRIMARY KEY (icao24, ts_event_ms)`**
