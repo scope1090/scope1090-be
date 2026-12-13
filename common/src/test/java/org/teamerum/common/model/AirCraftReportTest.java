@@ -10,11 +10,11 @@ import tools.jackson.databind.JsonNode;
 class AircraftReportTest {
     private static final String SPEC_EXAMPLE =
             """
-		{"schema_version":1,"icao24":"71be12","callsign":"KAL123","lat":37.4602,"lon":126.4407,
-		 "alt_baro_ft":12000,"gs_kt":280.5,"track_deg":91.2,"vrate_fpm":-800,"on_ground":false,
-		 "squawk":"1200","ts_event_ms":1765595000000,"ts_ingest_ms":1765595003000,
-		 "source":"adsb_fi"}
-		""";
+            {"schema_version":1,"icao24":"71be12","callsign":"KAL123","lat":37.4602,"lon":126.4407,
+             "alt_baro_ft":12000,"gs_kt":280.5,"track_deg":91.2,"vrate_fpm":-800,"on_ground":false,
+             "squawk":"1200","ts_event_ms":1765595000000,"ts_ingest_ms":1765595003000,
+             "source":"adsb_fi"}
+            """;
 
     private static AircraftReport specSample() {
         return AircraftReport.builder()
