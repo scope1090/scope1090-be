@@ -1,5 +1,4 @@
-# 로컬 개발용 인프라. 앱은 호스트에서 gradle bootRun 으로 실행한다.
-# 사용: (infra 폴더에서)  cp ../.env ../.env  후  docker compose --env-file ../.env up -d
+# 로컬 개발용 인프라. 앱은 호스트에서 gradle bootRun 으로 실행
 services:
   kafka:
     image: apache/kafka:3.9.0
@@ -49,7 +48,7 @@ services:
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+00:00"]
     volumes:
       - mysql-data:/var/lib/mysql
-      # 최초 기동(빈 볼륨)일 때만 실행된다. 스키마를 고쳤다면 `docker compose down -v` 후 다시 올린다.
+      # 최초 기동(빈 볼륨)일 때만 실행, 스키마를 고쳤다면 `docker compose down -v` 후 다시 올림
       - ./mysql/init:/docker-entrypoint-initdb.d:ro
 
 volumes:
