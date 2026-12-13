@@ -1,0 +1,12 @@
+plugins {
+    id 'java-library'
+}
+
+// common에는 Spring 빈/의존성을 두지 않는다 (CONVENTIONS 2장). 테스트용으로만 BOM을 빌려 쓴다.
+dependencies {
+    testImplementation platform(libs.spring.boot.dependencies)
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.assertj:assertj-core'
+    testImplementation libs.archunit
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}

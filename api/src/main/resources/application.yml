@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: scope1090-api
+server:
+  port: 8080
+  address: 127.0.0.1
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

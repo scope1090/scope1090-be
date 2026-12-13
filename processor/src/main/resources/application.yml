@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: scope1090-processor
+server:
+  port: 8082
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

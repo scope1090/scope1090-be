@@ -1,0 +1,81 @@
+# scope1090 결정 기록
+
+형식: 번호, 날짜, 결정, 이유, 영향 범위. 확정된 결정만 적는다. 바뀐 결정은 지우지 않고 새 번호로 추가한다.
+이 문서의 변경은 사람이 확인하고 승인한다(D16).
+
+## D1. 비행 구간(flight) 모델은 두지 않는다 (2026-12-13)
+- **결정**: 항공기 상태와 이력은 `icao24` 기준으로 다룬다. 비행 구간 식별자와 출발/도착 공항 추정은 범위에 넣지 않는다. 이륙/착륙은 이벤트(`TAKEOFF`, `LANDING`)로만 기록한다.
+- **이유**: ADS-B에는 출발/도착지 정보가 없고 이륙·착륙 위치로 추정하면 수신 단절 시 틀릴 수 있다. 확인 가능한 사실만 제공한다.
+- **영향**: 항적 조회의 구간 분리는 시간 공백 기준, 공항 현황은 "구역 내 현재 항공기"를 제공.
+
+## D2. 앱 4개를 별도 프로세스로 실행한다 (2026-12-13)
+- **결정**: collector, processor, sink, api를 독립 Spring Boot 앱으로 실행한다. 앱끼리 직접 호출하지 않고 Kafka와 저장소로만 연결한다. Kafka, Redis, MySQL은 Docker로 따로 띄운다.
+- **이유**: 앱 하나를 종료하고 복구 시간을 측정하는 장애 실험이 가능하고, 병목 앱만 독립 확장할 수 있다. 2인이 운영할 수 있도록 앱 수를 4개로 제한한다.
+- **트레이드오프**: 운영 대상이 늘어난다. 개발 중에는 인프라만 `docker compose up`, 앱은 `./gradlew :모듈명:bootRun`으로 실행한다.
+
+## D3. Gradle 멀티모듈(common + 앱 4개)을 사용한다 (2026-12-13)
+- **결정**: 저장소 1개에 모듈 5개. 앱 모듈은 `common`만 의존하고 앱끼리 의존하지 않는다. `common`에는 메시지 형식, 단위 변환, 지리 계산처럼 공유가 필요한 것만 둔다.
+- **이유**: 모듈별로 책임이 분리되고 의존성이이 분리되며(Streams는 processor만), 앱 간 직접 참조를 빌드가 막는다.
+- **검토한 대안**: 단일 모듈 + 프로파일(경계가 약함), 저장소 4개(공통 형식 배포 부담).
+
+## D4. Kafka 클라이언트: collector·sink·api는 Spring Kafka, processor는 Kafka Streams (2026-12-13)
+- **결정**: collector, sink, api는 `spring-kafka`(`KafkaTemplate`, `@KafkaListener`), processor는 `kafka-streams`(Spring은 설정과 시작/종료만 담당).
+- **이유**: Spring Boot 방식으로 Kafka를 다룰 수 있고, 상태 있는 처리는 Kafka Streams의 상태 저장소와 장애 복구를 활용한다.
+- **검토한 대안**: `kafka-clients` 직접 사용(코드량 증가), Spring Cloud Stream(추상화 수준이 높음).
+
+## D5. 로그인용 DB는 MySQL (2026-12-13)
+- **결정**: 사용자, 리프레시 토큰, AI 사용량은 MySQL(`scope1090_auth`)에 저장한다.
+- **이유**: PostgreSQL 전용 기능을 쓰지 않고(공항 근접 검색은 메모리 인덱스), 이력 저장소와 같은 서버를 쓸 수 있으며 JPA/Spring Data로 바로 사용할 수 있다.
+
+## D6. 항적 이력과 이벤트는 MySQL에 저장하고 포트 뒤에 둔다 (2026-12-13)
+- **결정**: `track_points`, `flight_events`를 MySQL에 저장한다. 저장소는 Kafka, Redis, MySQL 3종이다. 이력 저장·조회는 `TrackPointWriter/Reader`, `EventWriter/Reader` 포트 뒤에 두어 sink·api가 구현체를 모르게 한다.
+- **이유**: 한국 영역 라이브 규모(하루 약 100만 건, 추정)는 MySQL로 충분하다. 구성요소를 늘리지 않아 운영 부담이 작다.
+- **설계**: 일 단위 `RANGE` 파티션(오래된 데이터는 파티션 DROP), PK `(icao24, ts_event_ms)`, JDBC 배치 INSERT(`rewriteBatchedStatements=true`), 중복은 `INSERT IGNORE`. 조회는 시간 범위가 필수인 소수 패턴으로 제한한다.
+- **측정**: P4에서 INSERT 지연, 컨슈머 lag, 조회 지연을 측정해 `docs/benchmarks.md`에 기록한다.
+
+## D7. 원본 보관은 Kafka `raw` 토픽(3일)만 사용한다 (2026-12-13)
+- **결정**: 별도 객체 저장소 없이 Kafka `raw`의 3일 보관을 원본 보관으로 한다.
+- **이유**: 구성요소를 최소화한다. 재처리는 3일 이내 원본에 대해 가능하다.
+- **감수하는 것**: 3일보다 오래된 원본은 재처리할 수 없고, MySQL이 이력의 유일한 원천이다. 필요하면 덤프로 백업한다.
+
+## D8. 이름과 패키지 (2026-12-13)
+- **결정**: Gradle `rootProject.name = "scope1090"`, 그룹 `org.teamerum`, 앱 패키지 `org.teamerum.<모듈>`, Java + Spring Boot. 저장소는 `scope1090/scope1090-be`.
+- **영향**: 문서·패키지·MySQL 스키마·Redis 키 접두어 등 이름이 쓰이는 모든 곳.
+
+## D9. 앱 내부 구조: 포트-어댑터 라이트, 로그인만 레이어드, DDD 풀세트는 쓰지 않는다 (2026-12-13)
+- **결정**: 핵심 규칙(검증, phase, 이벤트 판정)은 프레임워크 없는 순수 Java(`domain`)로 두고 Kafka·Redis·MySQL·HTTP는 어댑터로 분리한다. 포트는 저장소와 소스 어댑터처럼 교체·테스트 대체가 필요한 곳에만 만든다. 로그인은 Controller-Service-Repository 레이어드.
+- **이유**: 규칙을 Kafka 없이 단위 테스트할 수 있고, 저장소 교체(D6)와 라이브·리플레이 동일 코드가 가능하다. 데이터 파이프라인이라 DDD 풀세트(애그리거트 등)는 클래스만 늘린다.
+- **규칙**: `domain`은 Spring·Kafka·JDBC를 import하지 않고 `common.model` 외에는 의존하지 않는다. 어댑터가 도메인을 호출하며 반대는 없다. ArchUnit으로 강제한다.
+- **패키지**: `org.teamerum.common`, `collector`(source, kafka), `processor`(domain, topology, config), `sink`(port, adapter/in/kafka, adapter/out/mysql·redis), `api`(port, adapter/in/rest·ws·kafka, adapter/out/mysql·redis, live, auth)
+
+## D10. 개발 규칙·협업 방식 (2026-12-13)
+- **결정**: GitHub Flow(main 보호, 이슈별 짧은 브랜치, squash PR, develop 없음), Conventional Commits, 계약(`common/model`, 토픽, API) 변경은 `contract` 라벨 + 선합의 + 2인 확인. ArchUnit·Spotless·gitleaks·Testcontainers를 CI 체크로 둔다. 상세는 `CONVENTIONS.md`.
+- **이유**: 2인 팀에는 단순한 흐름이 맞고, 구조 규칙은 테스트로 강제해야 어겨도 바로 드러난다.
+
+## D11. DB 스키마 (2026-12-13)
+- **결정**: 모든 시각은 BIGINT epoch ms(UTC). `track_points` PK `(icao24, ts_event_ms)` + 일 단위 RANGE 파티션 + `pmax` 안전 파티션. `flight_events`는 파티션 없이 PK `event_id`. DB는 `scope1090_data`, `scope1090_auth` 2개.
+- **이유**: JDBC 시간대 변환 오류를 막고 Kafka의 `*_ms`와 일치시킨다. 파티션 테이블은 FK와 파티션 컬럼 없는 UNIQUE를 쓸 수 없다. 파티션 생성이 누락돼도 INSERT가 실패하지 않도록 `pmax`를 둔다.
+- **영향**: sink(MySQL 어댑터, PartitionManager), api(읽기). 상세는 `schema/DB-GUIDE.md`.
+
+## D12. AI 사용량 일 경계는 KST (2026-12-13)
+- **결정**: `agent_usage.usage_day`는 KST(Asia/Seoul) 기준 날짜. 앱에서 `Clock`(zone=Asia/Seoul)로 계산해 저장한다. 나머지 시각은 epoch ms(UTC).
+- **이유**: 사용자가 한국에 있어 "하루" 체감과 일치한다.
+
+## D13. 수집 범위는 한국 항공영역 (2026-12-13)
+- **결정**: 실시간 수집은 bbox(33,124,39,132)로 한정한다.
+- **이유**: 데이터량과 API 호출 크레딧을 통제한다.
+- **한계**: 해외 출발/도착 정보는 다루지 않는다.
+
+## D14. 항적 조회 상한과 이벤트 종류 (2026-12-13)
+- **결정**: 항적 조회(R3) 최대 24시간(`api.track.max-range-hours=24`, 초과 시 400 `INVALID_PARAMETER`). 이벤트 enum 7종: `TAKEOFF`, `LANDING`, `AIRPORT_ENTER`, `AIRPORT_EXIT`, `EMERGENCY_SQUAWK`, `RAPID_DESCENT`, `SIGNAL_LOST`. 이벤트 종류는 소스 API가 아니라 processor 규칙으로 판정한다. 공항은 근처에 있으면 붙이고 없으면 NULL.
+- **이유**: 대량 조회로 인한 DB·API 부하를 막는다. enum 이름 변경·삭제는 계약 변경이며 추가만 허용한다.
+- **영향**: `common`(EventType), processor 이벤트 규칙, api R3 검증.
+
+## D15. 프로젝트 골격 (2026-12-13)
+- **결정**: Gradle **Groovy DSL** 멀티모듈(common/collector/processor/sink/api), 소스는 전부 Java 21, Spring Boot 4.2.0, 버전은 `gradle/libs.versions.toml`. 초기 의존성에서 Security(P6), JPA(JDBC 사용), Lombok(record 사용)은 제외하고 필요 시점에 추가한다.
+- **이유**: Spring Initializr 기본값과 같고 팀에 익숙하다. Security 스타터는 모든 엔드포인트를 잠가 초기 동작 확인을 방해한다.
+
+## D16. 문서는 저장소 `docs/`에서 관리하고 변경은 사람이 승인한다 (2026-12-13)
+- **결정**: `SPEC.md`, `decisions.md`, `CONVENTIONS.md`, `schema/`를 `docs/`에 둔다. `docs/` 변경은 CODEOWNERS 승인을 받는다. AI 코딩 도구는 사람의 명시적 지시 없이 `docs/`를 수정하지 않는다(`AGENTS.md`). 문서 변경은 가능하면 `docs:` 커밋 또는 별도 PR로 분리한다.
+- **이유**: 코드와 설계 문서의 버전을 함께 추적하되, 문서 내용이 의도 없이 바뀌는 것을 막는다.
+- **영향**: PR 템플릿의 문서 갱신 항목, 스키마 변경 시 DDL(`infra/mysql/init/01_schema.sql`)과 `docs/schema/`를 같은 PR에서 수정.

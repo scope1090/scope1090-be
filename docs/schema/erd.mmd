@@ -1,0 +1,67 @@
+erDiagram
+    track_points {
+        char6 icao24 PK
+        bigint ts_event_ms PK
+        bigint ts_ingest_ms
+        double lat
+        double lon
+        int alt_baro_ft
+        int alt_geom_ft
+        float gs_kt
+        float track_deg
+        int vrate_fpm
+        tinyint on_ground
+        char4 squawk
+        varchar callsign
+        varchar phase
+        varchar flags
+        varchar source
+        tinyint late
+    }
+    flight_events {
+        varchar event_id PK
+        varchar type
+        char6 icao24
+        varchar callsign
+        bigint ts_event_ms
+        double lat
+        double lon
+        char4 airport_icao
+        json details
+    }
+    event_analyses {
+        bigint id PK
+        varchar event_id FK
+        text summary
+        json claims
+        varchar model
+        varchar status
+        bigint created_ms
+    }
+    users {
+        bigint id PK
+        varchar email UK
+        varchar password_hash
+        varchar display_name
+        varchar role
+        bigint created_ms
+    }
+    refresh_tokens {
+        bigint id PK
+        bigint user_id FK
+        char64 token_hash UK
+        char36 family_id
+        bigint created_ms
+        bigint expires_ms
+        bigint used_ms
+        bigint revoked_ms
+    }
+    agent_usage {
+        bigint user_id PK
+        date usage_day PK
+        int call_count
+    }
+    flight_events ||--o| event_analyses : "analyzed by (P5)"
+    users ||--o{ refresh_tokens : has
+    users ||--o{ agent_usage : "daily count"
+    track_points }o..o{ flight_events : "logical link via icao24 + time (no FK)"

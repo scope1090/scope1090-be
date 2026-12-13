@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: scope1090-collector
+server:
+  port: 8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -1,0 +1,3 @@
+rootProject.name = 'scope1090-be'
+
+include 'common', 'collector', 'processor', 'sink', 'api'
