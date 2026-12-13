@@ -13,7 +13,7 @@ spring:
         enable.idempotence: true
         linger.ms: 20
         delivery.timeout.ms: 30000
-        
+
 server:
   port: 8081
 
@@ -24,6 +24,8 @@ management:
         include: health,info
 
 collector:
+  polling:
+    enabled: true
   bbox:
     min-lat: 33
     min-lon: 124
