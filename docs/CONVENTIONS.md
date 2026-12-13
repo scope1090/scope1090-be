@@ -19,10 +19,10 @@
 | 7 | **icao24는 소문자 hex 6자**로 정규화한다. 파싱하는 곳(collector adapter)에서 한 번만 정규화한다. | 대소문자 차이로 같은 비행기가 둘로 쪼개지는 것을 막는다. Kafka 키/DB PK/Redis 키가 모두 이 값이다. | `common`의 `Icao24` 값 생성자에서 검증 + 단위 테스트 |
 | 8 | **출처 필드 분리**: 소스(OpenSky 등)에 의존하는 코드는 `collector/source/*Adapter`에만 둔다. 그 뒤로는 `AircraftReport`만 흐른다. | 데이터 소스/형식이 바뀌어도 변경 범위를 collector로 한정한다. | 패키지 의존 규칙(§6-2) |
 | 9 | **LLM은 hot path에 넣지 않는다**(P5 Agent 포함). 읽기 전용 도구만, 수치는 도구 결과로 검증. | 정확성이 요구되고, 지연/비용/비결정성이 파이프라인을 흔들면 안 된다. | Agent 모듈은 별도 consumer group, 쓰기 포트 접근 불가(ArchUnit) |
-| 10 | **비밀값은 코드/저장소에 두지 않는다.** `.env`(gitignore) + `.env.example`(키 이름만) | 키 유출 방지 | `.gitignore`, CI의 secret scan(gitleaks) |
+| 10 | **비밀값은 코드/저장소에 두지 않는다.** `.env`(gitignore) + `.env.example`(키 이름만) | 키 유출 방지 | `.gitignore`, CI의 secret scan
+(gitleaks) |
 
 ---
-
 ## 2. 아키텍처 규칙 (포트-어댑터 라이트, D9)
 
 ```
@@ -120,12 +120,12 @@ adapter(Kafka, REST, WS, MySQL, Redis)  ──▶  port(인터페이스) / domai
 ### 5-3. 커밋
 - **Conventional Commits**: `feat(processor): 위치 점프 검증 추가`
   - 형식: `<type>(<scope>): <요약>` / scope = 모듈명(`collector`, `processor`, `sink`, `api`, `common`, `infra`, `docs`)
-- 한 커밋 = 한 의도. "WIP", "수정" 같은 메시지는 PR 병합 전에 정리(squash로 해결 가능).
+- 한 커밋 = 한 의도. "WIP", "수정" 같은 메시지는 모든 커밋이 `main`에 그대로 남으므로 push 전에 정리한다.
 
 ### 5-4. Pull Request
 - **작게**: 변경 ~400줄 이하 권장. 크면 쪼갠다.
 - 본문에 `Closes #이슈번호`, 변경 요약, 확인 방법(실행한 명령어), 스크린샷/로그(해당 시).
-- **Squash merge**를 기본으로 하고, 병합 커밋 메시지는 Conventional Commits 형식으로.
+- **Merge commit**으로 병합한다(PR의 커밋을 모두 남긴다). 병합 커밋 제목은 PR 제목(Conventional Commits 형식)을 쓴다.
 - 병합 조건: CI 통과 + 상대방 1명 승인 + 모든 코멘트 해결. 병합 후 브랜치 삭제.
 - 작성자는 스스로 병합하지 않고 리뷰어 승인 후 병합(혼자 급할 때는 사후 리뷰 가능하나 이유를 PR에 남김).
 - 리뷰 24시간 내 응답을 목표로 한다(팀 합의값).

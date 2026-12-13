@@ -49,7 +49,7 @@
 - **패키지**: `org.teamerum.common`, `collector`(source, kafka), `processor`(domain, topology, config), `sink`(port, adapter/in/kafka, adapter/out/mysql·redis), `api`(port, adapter/in/rest·ws·kafka, adapter/out/mysql·redis, live, auth)
 
 ## D10. 개발 규칙·협업 방식 (2026-12-13)
-- **결정**: GitHub Flow(main 보호, 이슈별 짧은 브랜치, squash PR, develop 없음), Conventional Commits, 계약(`common/model`, 토픽, API) 변경은 `contract` 라벨 + 선합의 + 2인 확인. ArchUnit·Spotless·gitleaks·Testcontainers를 CI 체크로 둔다. 상세는 `CONVENTIONS.md`.
+- **결정**: GitHub Flow(main 보호, 이슈별 짧은 브랜치, merge commit PR, develop 없음), Conventional Commits, 계약(`common/model`, 토픽, API) 변경은 `contract` 라벨 + 선합의 + 2인 확인. ArchUnit·Spotless·gitleaks·Testcontainers를 CI 체크로 둔다. 상세는 `CONVENTIONS.md`.
 - **이유**: 2인 팀에는 단순한 흐름이 맞고, 구조 규칙은 테스트로 강제해야 어겨도 바로 드러난다.
 
 ## D11. DB 스키마 (2026-12-13)
