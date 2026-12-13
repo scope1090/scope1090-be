@@ -17,7 +17,7 @@
 | 5 | **멱등하게**: 같은 메시지를 두 번 처리해도 결과가 같아야 한다. Redis는 "더 새로운 `ts_event_ms`일 때만" 덮어쓰기(Lua), MySQL은 `PRIMARY KEY (icao24, ts_event_ms)` + `INSERT … ON DUPLICATE KEY UPDATE icao24=icao24`. | Kafka는 at-least-once(커밋 전에 죽으면 재처리)이므로 중복은 반드시 생긴다. | 싱크마다 "같은 입력 2회" 테스트(§4) |
 | 6 | **단위는 이름에**: `alt_baro_ft`, `gs_kt`, `vrate_fpm`, `track_deg`, `ts_event_ms`. 시간은 epoch **밀리초 UTC** `long`. | 단위 혼동(ft/m, kt/km/h)은 조용히 틀린 값을 만든다. | 리뷰 + (선택) 필드명 패턴 ArchUnit |
 | 7 | **icao24는 소문자 hex 6자**로 정규화한다. 파싱하는 곳(collector adapter)에서 한 번만 정규화한다. | 대소문자 차이로 같은 비행기가 둘로 쪼개지는 것을 막는다. Kafka 키/DB PK/Redis 키가 모두 이 값이다. | `common`의 `Icao24` 값 생성자에서 검증 + 단위 테스트 |
-| 8 | **출처 필드 분리**: 소스(OpenSky 등)에 의존하는 코드는 `collector/source/*Adapter`에만 둔다. 그 뒤로는 `AircraftReport`만 흐른다. | 데이터 소스/형식이 바뀌어도 변경 범위를 collector로 한정한다. | 패키지 의존 규칙(§6-2) |
+| 8 | **출처 필드 분리**: 소스(adsb.fi 등)에 의존하는 코드는 `collector/source/*Adapter`에만 둔다. 그 뒤로는 `AircraftReport`만 흐른다. | 데이터 소스/형식이 바뀌어도 변경 범위를 collector로 한정한다. | 패키지 의존 규칙(§6-2) |
 | 9 | **LLM은 hot path에 넣지 않는다**(P5 Agent 포함). 읽기 전용 도구만, 수치는 도구 결과로 검증. | 정확성이 요구되고, 지연/비용/비결정성이 파이프라인을 흔들면 안 된다. | Agent 모듈은 별도 consumer group, 쓰기 포트 접근 불가(ArchUnit) |
 | 10 | **비밀값은 코드/저장소에 두지 않는다.** `.env`(gitignore) + `.env.example`(키 이름만) | 키 유출 방지 | `.gitignore`, CI의 secret scan
 (gitleaks) |
@@ -44,14 +44,14 @@ adapter(Kafka, REST, WS, MySQL, Redis)  ──▶  port(인터페이스) / domai
 - 포트: `~Writer`, `~Reader`(인터페이스). 구현은 기술 이름 접두어: `MysqlTrackPointWriter`, `RedisStateWriter`
 - 도메인 규칙: `~Rule`, `~Validator`, `~Classifier`
 - Kafka 입력 어댑터: `~Listener`
-- 소스 어댑터: `~Adapter`(`OpenSkyAdapter`)
+- 소스 어댑터: `~Adapter`(`AdsbAdapter`)
 - 테스트: `클래스명Test`(단위), `클래스명IT`(Testcontainers 통합)
 
 ### 디자인 패턴 사용 가이드 (필요한 곳에만)
 | 패턴 | 어디에 | 비고 |
 |------|--------|------|
 | Ports & Adapters | 저장소/소스 | 위 규칙 |
-| Strategy | `SourceAdapter` 구현체 교체(OpenSky/Replay) | 설정으로 선택 |
+| Strategy | `SourceAdapter` 구현체 교체(Adsb/Replay) | 설정으로 선택 |
 | Pipeline / Chain | processor의 검증→분류→이벤트 규칙 단계 | 각 단계는 순수 함수 지향 |
 | Value Object (record) | `Icao24`, `Bbox`, 메시지 record | 불변, 생성 시 검증 |
 | Factory | 설정으로 어댑터/저장소 선택 | Spring `@Bean`으로 충분, 자체 팩토리 불필요 |
@@ -107,7 +107,7 @@ adapter(Kafka, REST, WS, MySQL, Redis)  ──▶  port(인터페이스) / domai
 - `main`: 항상 빌드/테스트가 통과하는 상태. **직접 push 금지**(브랜치 보호).
 - 작업 브랜치: `main`에서 따서 **짧게(1~3일)** 유지하고 PR로 병합.
 - 이름: `<type>/<이슈번호>-<짧은-설명>`
-  - 예: `feat/12-opensky-adapter`, `fix/27-redis-stale-overwrite`, `docs/31-erd`, `chore/5-gradle-setup`
+  - 예: `feat/12-adsb-adapter`, `fix/27-redis-stale-overwrite`, `docs/31-erd`, `chore/5-gradle-setup`
   - type: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci`
 
 ### 5-2. 이슈
