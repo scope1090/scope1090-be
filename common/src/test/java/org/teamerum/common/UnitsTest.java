@@ -12,7 +12,8 @@ class UnitsTest {
 
     @Test
     void mpsToKnots() {
-        assertThat(Units.mpsToKnots(100)).isCloseTo(194.3844, org.assertj.core.data.Offset.offset(1e-6));
+        assertThat(Units.mpsToKnots(100))
+                .isCloseTo(194.3844, org.assertj.core.data.Offset.offset(1e-6));
     }
 
     @Test
