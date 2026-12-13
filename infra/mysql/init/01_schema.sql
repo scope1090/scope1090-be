@@ -25,6 +25,7 @@ CREATE TABLE track_points (
   phase        VARCHAR(8) CHARACTER SET ascii NULL,
   flags        VARCHAR(64) CHARACTER SET ascii NULL,
   source       VARCHAR(16) CHARACTER SET ascii NOT NULL,
+  sig_type     VARCHAR(16) CHARACTER SET ascii NULL COMMENT '신호 종류(adsb_icao, adsb_icao_nt, mlat 등)',
   late         TINYINT(1) NOT NULL DEFAULT 0 COMMENT '늦게 도착한 점',
   PRIMARY KEY (icao24, ts_event_ms)
 ) ENGINE=InnoDB

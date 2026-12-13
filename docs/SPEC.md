@@ -195,7 +195,7 @@ collector가 정규화해 발행하는 원본 위치 보고.
 | ts_event_ms    | long    | O  | 위치가 **측정된** 시각(소스 시각)                     |
 | ts_ingest_ms   | long    | O  | collector 시계. 라이브=벽시계, 리플레이=시뮬레이션 시계(8.1) |
 | source | string | O | `adsb_fi` / `adsb_lol` / `replay` (`opensky`는 예약) |
-| sig_type | string | | 신호 종류(`adsb_icao`, `adsb_icao_nt`, `mlat` 등). 소스가 주면. DB 컬럼은 P2에서 결정(D18) |
+| sig_type | string | | 신호 종류(`adsb_icao`, `adsb_icao_nt`, `mlat` 등). 소스가 주면. `track_points.sig_type`에 저장(D18, #20) |
 
 Kafka 헤더: `emit_wall_ms`(collector가 발행 시점 벽시계 epoch ms를 UTF-8 문자열로), `schema_version`.
 
