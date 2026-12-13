@@ -79,3 +79,13 @@
 - **결정**: `SPEC.md`, `decisions.md`, `CONVENTIONS.md`, `schema/`를 `docs/`에 둔다. `docs/` 변경은 CODEOWNERS 승인을 받는다. AI 코딩 도구는 사람의 명시적 지시 없이 `docs/`를 수정하지 않는다(`AGENTS.md`). 문서 변경은 가능하면 `docs:` 커밋 또는 별도 PR로 분리한다.
 - **이유**: 코드와 설계 문서의 버전을 함께 추적하되, 문서 내용이 의도 없이 바뀌는 것을 막는다.
 - **영향**: PR 템플릿의 문서 갱신 항목, 스키마 변경 시 DDL(`infra/mysql/init/01_schema.sql`)과 `docs/schema/`를 같은 PR에서 수정.
+
+## D17. 데이터 소스 (2026-12-13)
+- **결정**: 실시간 주 소스는 adsb.fi v3, 예비는 adsb.lol(응답 형태가 같아 같은 파서). 리플레이는 adsb.lol 과거 기록(`globe_history`, ODbL 1.0). OpenSky는 예약으로 두고 `SourceAdapter` 포트만 준비하며 어댑터는 만들지 않는다. airplanes.live(API 키 필요), ADS-B Exchange(월 1회 샘플만), FlightAware(유료)는 사용하지 않는다. SPEC의 이전 기술(OpenSky 기본 라이브, ADS-B Exchange 리플레이)을 대체한다.
+- **이유**: 키 없이 무료로 호출할 수 있고 한국 상공 한 번에 약 100대를 받는다. 실제 호출로 응답 구조를 확인했다. 리플레이 데이터는 한국 구간 하루 약 102만 점이라 부하 시험에 충분하다. OpenSky는 OAuth, 단위 변환, 크레딧 관리가 필요해 한 줄 연결(P1)에는 과하다.
+- **영향**: collector(`AdsbAdapter`, `ReplayRunner`), `AircraftReport.source` 값(`adsb_fi`, `adsb_lol`, `replay`), SPEC 9.2, 10, 13, 17장, 프론트 출처 표기(adsb.fi 링크 필수).
+
+## D18. 수집 중복·충돌·범위 규칙 (2026-12-13)
+- **결정**: (1) `ts_event_ms = now − round(seen_pos×1000)`. (2) 같은 `(icao24, ts_event_ms)`는 중복이며, 값이 달라도 **먼저 온 값을 유지**하고 `processor_key_conflicts_total`로 센다. (3) 같은 좌표라도 `ts_event_ms`가 다르면 새 점으로 저장한다. (4) `alt_baro == "ground"`이면 `alt_baro_ft`를 생략하고 `on_ground=true`. (5) 실시간 수집은 반경 250nm 원 두 개(중심 (36.0,125.0), (36.0,130.0))로 bbox(D13)를 덮고 bbox 밖은 collector에서 폐기한다. (6) `AircraftReport`에 선택 필드 `sig_type`을 추가한다. (7) 원 두 개에 같은 `hex`가 모두 있으면 `ts_event_ms`가 큰 점을 쓴다(먼저 온 값 규칙은 서로 다른 라운드와 소스 사이의 같은 `(icao24, ts_event_ms)`에만 적용).
+- **이유**: 같은 점을 다시 받으면 같은 값이 나오고 새 점이면 앞으로 이동함을 두 소스에서 확인했다. 과거 기록에서 같은 키 충돌이 0.37%이고 그중 94%가 `adsb_icao_nt`라 가장 단순한 규칙(먼저 온 값)을 택한다. 원 하나로는 bbox 모서리가 250nm를 넘어 덮이지 않는다(대전 중심 226~304nm). 2026-12-13 실측(adsb.fi 원 2개): 박스 안 92대 중 두 원 공통 68대, 원 1만 23대, 원 0만 1대. 공통 68대 중 61대는 `ts_event`가 달랐다(최대 7.8초). 라운드 사이 같은 `ts_event` 반복은 약 8%(11/138), `seen_pos`는 중앙값 0.3초·상위 1% 52초·최대 60초.
+- **영향**: collector(파서, 범위), processor(중복·충돌 처리), `common`(`AircraftReport.sigType`), 필요 시 P2에서 `track_points`에 `sig_type` 컬럼 추가(DDL과 `schema/` 동시 수정).

@@ -22,6 +22,7 @@
 |-----|------------|-----------------------------------------------------------------------------------------|
 | 1.0 | 2026-12-13 | 최초 작성 (SkyTrack)                                                                        |
 | 2.0 | 2026-12-13 | scope1090 명세: 이력 저장 MySQL(D5, D6), 앱 내부 구조(D9), 수집 범위 한국(D13), 항적 조회 24시간·이벤트 enum(D14) |
+| 2.1 | 2026-12-13 | 데이터 소스 확정: 실시간 adsb.fi(예비 adsb.lol), 리플레이 adsb.lol 과거 기록, OpenSky 예약(D17), 수집·충돌 규칙(D18). 9.2, 6.1, 10, 12, 13, 17장 반영 |
 
 ---
 
@@ -46,8 +47,8 @@
 
 ### 1.4 저작권/약관
 
-- 데이터 출처 표기를 `index.html` 하단에 넣는다(OpenSky, ADS-B Exchange 등 사용한 소스).
-- OpenSky는 비상업(연구/교육) 이용 전제이고 클라우드 IP가 차단될 수 있으니 **로컬 PC에서 실행**한다(검증 필요).
+- 데이터 출처 표기를 화면 하단에 넣는다(adsb.fi, adsb.lol 등 사용한 소스). adsb.fi는 출처 표기와 홈페이지 링크가 필수이고, adsb.lol 과거 기록은 ODbL 1.0이다(출처 표기, 가공한 데이터베이스를 공개할 때 같은 조건).
+- adsb.fi는 개인·비상업 사용만 허용한다. OpenSky(예약 소스)는 비상업(연구/교육) 이용 전제이고 클라우드 IP가 차단될 수 있으니 **로컬 PC에서 실행**한다.
 - 타 서비스(FlightAware 등)의 로고, 아이콘, 코드, 디자인 자산을 복사하지 않는다.
 - 지도 타일은 OSM 공개 타일 서버의 대량 사용이 금지되어 있으므로 사용하지 않는다. 개발 중에는 MapLibre 데모 스타일을 쓰고, 이후 무료 티어 제공처나 자체 호스팅(PMTiles)으로 교체한다.
 
@@ -81,7 +82,7 @@
 scope1090/
 ├─ build.gradle / settings.gradle / gradle/libs.versions.toml
 ├─ common/        # org.teamerum.common: model/(AircraftReport, AircraftState, AircraftEvent, EventType, DlqEnvelope, Bbox), geo/(GeoUtil, AirportIndex), Units, Json  (Spring 빈 없음)
-├─ collector/     # org.teamerum.collector: source/(SourceAdapter, OpenSkyAdapter, ReplayRunner), kafka/ReportPublisher, config/   (port 8081)
+├─ collector/     # org.teamerum.collector: source/(SourceAdapter, AdsbAdapter, ReplayRunner), kafka/ReportPublisher, config/   (port 8081)
 ├─ processor/     # org.teamerum.processor: domain/(Validator, PhaseClassifier, GeofenceRule, EventRule, TrackContext — 순수 Java), topology/(TopologyConfig, TrackProcessor), config/   (port 8082)
 ├─ sink/          # org.teamerum.sink: port/(TrackPointWriter, EventWriter, StateWriter), adapter/in/kafka/*Listener, adapter/out/mysql/(Mysql*Writer, PartitionManager), adapter/out/redis/RedisStateWriter   (port 8083)
 ├─ api/           # org.teamerum.api: port/(TrackPointReader, EventReader, AircraftReader), adapter/in/(rest, ws, kafka), adapter/out/(mysql, redis), live/(LiveIndex, CellIndex), auth/(P6, 레이어드), static/index.html, (P5) agent   (port 8080)
@@ -193,7 +194,8 @@ collector가 정규화해 발행하는 원본 위치 보고.
 | squawk         | string  |    | 4자리                                       |
 | ts_event_ms    | long    | O  | 위치가 **측정된** 시각(소스 시각)                     |
 | ts_ingest_ms   | long    | O  | collector 시계. 라이브=벽시계, 리플레이=시뮬레이션 시계(8.1) |
-| source         | string  | O  | `opensky` / `airplanes_live` / `replay`   |
+| source | string | O | `adsb_fi` / `adsb_lol` / `replay` (`opensky`는 예약) |
+| sig_type | string | | 신호 종류(`adsb_icao`, `adsb_icao_nt`, `mlat` 등). 소스가 주면. DB 컬럼은 P2에서 결정(D18) |
 
 Kafka 헤더: `emit_wall_ms`(collector가 발행 시점 벽시계 epoch ms를 UTF-8 문자열로), `schema_version`.
 
@@ -212,7 +214,7 @@ Kafka 헤더: `emit_wall_ms`(collector가 발행 시점 벽시계 epoch ms를 UT
   "squawk": "1200",
   "ts_event_ms": 1765595000000,
   "ts_ingest_ms": 1765595003000,
-  "source": "opensky"
+  "source": "adsb_fi"
 }
 ```
 
@@ -389,69 +391,76 @@ interface SourceAdapter { List<AircraftReport> poll() ; }   // 라이브 소스
 ReplayRunner                                                 // 리플레이 소스
 ```
 
-설정 `collector.mode = opensky | airplanes_live | replay` (하나만 활성).
+설정 `collector.mode = adsb_fi | adsb_lol | replay` (하나만 활성. `opensky`는 예약이며 어댑터를 아직 만들지 않는다, D17).
 
-#### 9.2.1 OpenSky 어댑터 (기본 라이브 소스)
+#### 9.2.1 adsb.fi 어댑터 (기본 라이브 소스)
+- 호출: `GET https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}` (`dist` 최대 250). 인증 없음, 요청 본문 없음. 공개 API는 **초당 1회** 제한이고 개인·비상업 사용만 허용하며 출처 표기와 링크가 필수다. 폐기 예정인 v2는 응답 키가 달라 쓰지 않는다.
+- **수집 범위**: 반경 250nm 원 하나로는 bbox(33,124,39,132)의 모서리가 덮이지 않는다(대전 중심 기준 모서리까지 226~304nm). 원 두 개를 쓴다: 중심 (36.0, 125.0)과 (36.0, 130.0), 반경 250nm(`collector.adsb.circles`). 두 응답을 `hex` 기준으로 합치되 **같은 `hex`가 양쪽에 있으면 `ts_event_ms`가 큰(최신) 점 하나만 남긴다**(두 원에 모두 잡힌 항공기는 점이 서로 다르고 호출 순서와 결과가 무관해야 한다). **bbox 밖 레코드는 폐기**한다(`collector_dropped_total{reason="out_of_bbox"}`).
+- 응답: `{"ac":[...], "now": <ms 13자리>, "total": N}`. **값이 없는 키는 null이 아니라 키 자체가 빠진다**(파서가 "없음"을 처리해야 한다).
+- 필드 매핑:
 
-- 호출: `GET https://opensky-network.org/api/states/all?lamin=33&lomin=124&lamax=39&lomax=132` (한국 영역, 설정 가능)
-- 인증: OAuth2 client credentials(계정 페이지에서 API client 생성 → `credentials`). 토큰은 만료 직전까지 캐시해 재사용한다. 토큰 엔드포인트와 방식은 공식 문서 확인(
-  검증 필요).
-- 응답: `{"time": <sec>, "states": [[...], ...]}`. `states`가 null일 수 있다(빈 결과로 처리).
-- 필드 인덱스 매핑:
+| 원본 | → AircraftReport |
+|---|---|
+| `hex` | icao24 (소문자 6자리 hex가 아니면 DLQ `INVALID_ICAO24`. `~`로 시작하는 비ICAO 주소는 폐기) |
+| `lat`, `lon` | lat, lon (없으면 **레코드 폐기**, `collector_dropped_total{reason="no_position"}`) |
+| `now`, `seen_pos` | ts_event_ms = `now - round(seen_pos*1000)` (`seen_pos` 없으면 `now`) |
+| `alt_baro` | alt_baro_ft (숫자면 그대로. **`"ground"`면 생략하고 `on_ground=true`**, 숫자면 `on_ground=false`, 키가 없으면 `on_ground` 생략) |
+| `alt_geom` | alt_geom_ft |
+| `gs` | gs_kt |
+| `track` | track_deg |
+| `baro_rate` | vrate_fpm |
+| `squawk` | squawk |
+| `flight` | callsign (trim, 대문자, 빈 문자열이면 생략) |
+| `r` | registration |
+| `type` | sig_type |
 
-| idx | OpenSky            | → AircraftReport                                                                      |
-|-----|--------------------|---------------------------------------------------------------------------------------|
-| 0   | icao24             | icao24 (소문자)                                                                          |
-| 1   | callsign           | callsign (trim, 빈 문자열→null)                                                           |
-| 3   | time_position(sec) | ts_event_ms = ×1000. null이면 4(last_contact) 사용                                        |
-| 5   | longitude          | lon                                                                                   |
-| 6   | latitude           | lat (lat/lon이 null이면 **레코드 폐기**, 메트릭 `collector_dropped_total{reason="no_position"}`) |
-| 7   | baro_altitude(m)   | alt_baro_ft (×3.28084, 반올림)                                                           |
-| 8   | on_ground          | on_ground                                                                             |
-| 9   | velocity(m/s)      | gs_kt (×1.943844)                                                                     |
-| 10  | true_track         | track_deg                                                                             |
-| 11  | vertical_rate(m/s) | vrate_fpm (×196.850394, 반올림)                                                          |
-| 13  | geo_altitude(m)    | alt_geom_ft                                                                           |
-| 14  | squawk             | squawk                                                                                |
-
-- `ts_ingest_ms` = 호출 시점 벽시계, `source` = `opensky`.
-- **크레딧/호출 주기**: 무료 계정은 일일 크레딧 한도가 있고, 조회 영역이 넓을수록 호출당 크레딧이 증가한다(검증 필요). 기본 `collector.opensky.poll-interval-ms=60000`으로
-  두고, 응답 헤더의 잔여 크레딧(`X-Rate-Limit-Remaining` 등, 검증 필요)을 메트릭으로 노출한다.
-- 429/5xx: 지수 백오프(최소 10초, 최대 5분) + 재시도 한도 없이 계속. 429 응답의 재시도 대기 헤더가 있으면 그 값을 따른다.
+- `ts_ingest_ms` = 응답 수신 시점 벽시계, `source` = `adsb_fi`.
+- 호출 주기: `collector.adsb.poll-interval-ms=5000`(원 두 개를 연달아 호출해도 초당 1회를 넘지 않게 호출 사이 간격을 둔다).
+- 429/5xx: 지수 백오프(최소 10초, 최대 5분) + 재시도 한도 없이 계속. `Retry-After`가 있으면 그 값을 따르고, 그 시간 동안은 호출하지 않는다. 429를 반복하면 IP가 제한될 수 있다.
 - 같은 위치가 다음 폴링에 또 오는 것은 정상이다(`ts_event_ms`가 같음). 중복 제거는 processor가 한다(collector가 제거하지 않는다).
 
-#### 9.2.2 airplanes.live 어댑터 (보조 라이브 소스)
-
-- `GET https://api.airplanes.live/v2/point/{lat}/{lon}/{radius_nm}` (엔드포인트 경로 검증 필요). 무료 티어는 초당 1회 제한, 비상업.
-- ADS-B Exchange v2 스키마: `ac[]`
-  항목의 `hex, flight, r, lat, lon, alt_baro, alt_geom, gs, track, baro_rate, squawk, seen_pos` 등. 응답의 `now`(ms)
-  를 `ts_ingest_ms`로, `ts_event_ms = now - seen_pos*1000`(없으면 `now`)로 쓴다.
-- 매핑 규칙(리플레이 9.2.3과 동일): `hex`가 `~`로 시작하면 폐기, `flight` trim, `alt_baro == "ground"` 이면 `on_ground=true`, `alt_baro_ft`
-  생략.
+#### 9.2.2 adsb.lol 어댑터 (예비 라이브 소스)
+- `GET https://api.adsb.lol/v2/point/{lat}/{lon}/{radius_nm}`. 응답 형태가 adsb.fi v3와 같아 **같은 파서**를 쓴다. `source` = `adsb_lol`.
+- 공식 문서 기준 하루 500회 한도이고(저장소 README는 "제한 없음"으로 서로 다르다), 초과 시 429 + `Retry-After`. 평시 상시 폴링은 하지 않고 adsb.fi 장애 시 전환용으로 둔다.
 
 #### 9.2.3 리플레이 (과거 데이터 재생)
+CLI/설정: `collector.mode=replay`, `collector.replay.input=<파일 또는 디렉터리 글롭>`, `collector.replay.format=report_jsonl`, `collector.replay.speed=1|10|100|0`(0 = 대기 없이 최대 속도), `collector.replay.bbox=` (선택, 영역 필터), `collector.replay.loop=false`.
 
-CLI/설정: `collector.mode=replay`, `collector.replay.input=<디렉터리 또는 파일 글롭>`, `collector.replay.format=readsb_hist`, `collector.replay.speed=1|10|100|0`(
-0 = 대기 없이 최대 속도), `collector.replay.bbox=` (선택, 영역 필터), `collector.replay.loop=false`.
+- **원본 데이터**: adsb.lol 과거 기록(GitHub `globe_history_<연도>` releases, 하루·서버별 1릴리스, 하루 약 3.8GB가 `.tar.aa`, `.tar.ab` 두 조각, ODbL 1.0). 합쳐서 풀면 `traces/xx/trace_full_<hex>.json`(gzip JSON, 항공기 한 대의 하루 항적). 파일 이름과 크기는 릴리스에서 확인한다.
+- **준비 스크립트** `tools/replay/`(Python): 릴리스를 받아 풀고, 한국 박스로 거르고, 아래 규칙으로 변환해 **시간순 정렬된 `AircraftReport` JSONL**(`format=report_jsonl`)로 쓴다. 한국 구간은 하루 약 102만 점이다.
+- trace 점 → AircraftReport (점은 14칸 배열):
 
-- 입력 형식
-    - `readsb_hist` : ADS-B Exchange `readsb-hist` 스냅샷(`HHMMSSZ.json.gz`, 5초 간격 전체 항공기).
-      구조 `{"now": <sec, 소수>, "aircraft":[{...}]}`. 경로 패턴 `https://samples.adsbexchange.com/readsb-hist/YYYY/MM/DD/` (매월
-      1일 데이터가 무료 공개. 검증 필요). 파일은 `tools/`의 스크립트로 내려받아 `testdata/` 또는 로컬 디렉터리에 둔다.
-- 스냅샷 단위 재생: 파일을 시간순으로 정렬해 읽고, 스냅샷마다 항공기 레코드를 변환해 발행한다. 스냅샷 간 `sleep = (다음 now − 현재 now) / speed`(speed=0이면 sleep 없음).
-- 레코드 변환: 9.2.2의 매핑 규칙을 쓴다. `ts_ingest_ms = 스냅샷 now×1000`(시뮬레이션 시계), `ts_event_ms = ts_ingest_ms − seen_pos×1000`(
-  없으면 `ts_ingest_ms`), `source=replay`.
-- 스트리밍으로 읽는다(파일 전체를 메모리에 올리지 않는다). 항공기 레코드 단위로 비동기 발행한다.
+| 원본 | → AircraftReport |
+|---|---|
+| 파일 `icao` | icao24 |
+| `timestamp`, 점 0번(초 오프셋) | ts_event_ms = `round((timestamp + offset)*1000)` |
+| 1, 2번 | lat, lon |
+| 3번 | alt_baro_ft (숫자). `"ground"`면 생략하고 `on_ground=true`. **6번 플래그에 8이 켜져 있으면 기하 고도**이므로 `alt_geom_ft`에 넣고 `alt_baro_ft`는 생략 |
+| 4번, 5번 | gs_kt, track_deg (`"ground"`일 때 5번은 기수 방위) |
+| 7번 | vrate_fpm (플래그 4면 기하 수직속도) |
+| 8번 객체 | callsign(`flight`), squawk. 점의 25%에만 있어 **직전 값을 이어받아 채운다** |
+| 파일 `r` | registration (파일의 약 82%에만 있음) |
+| 9번 | sig_type |
+
+  플래그: 1=오래된 위치, 2=새 구간 시작, 4=수직속도가 기하, 8=고도가 기하.
+- 재생: JSONL을 시간순으로 읽어 발행한다. `ts_ingest_ms = ts_event_ms`(시뮬레이션 시계). 레코드 사이 `sleep = (다음 ts_ingest_ms − 현재 ts_ingest_ms) / speed`(speed=0이면 sleep 없음).
+- 스트리밍으로 읽는다(파일 전체를 메모리에 올리지 않는다). 레코드 단위로 비동기 발행한다.
 - **오염 주입(Chaos) 옵션**(검증용, 기본 0):
-    - `--dup-rate=0.02` : 해당 비율만큼 같은 레코드를 한 번 더 발행
-    - `--late-rate=0.01 --late-sec=30` : 해당 비율을 지정 초만큼 **늦게**(이후 스냅샷 시점에) 발행
-    - `--glitch-rate=0.001` : `(0,0)`, 위도 범위 초과, 잘못된 icao24, 순간이동 좌표를 섞어 발행
-    - 주입 건수를 메트릭 `collector_injected_total{kind}`로 노출한다(검증 시 기대값 산출에 사용).
+  - `--dup-rate=0.02` : 해당 비율만큼 같은 레코드를 한 번 더 발행
+  - `--late-rate=0.01 --late-sec=30` : 해당 비율을 지정 초만큼 **늦게**(시뮬레이션 시계 기준) 발행
+  - `--glitch-rate=0.001` : `(0,0)`, 위도 범위 초과, 잘못된 icao24, 순간이동 좌표를 섞어 발행
+  - 주입 건수를 메트릭 `collector_injected_total{kind}`로 노출한다(검증 시 기대값 산출에 사용).
 - 라이브 소스와 **동시에** 실행하지 않는다(상태를 오염시킴). 모드는 하나만 켠다.
 
 #### 9.2.4 메트릭
-
 `collector_reports_emitted_total{source}`, `collector_dropped_total{reason}`, `collector_poll_errors_total{source}`, `collector_poll_duration_seconds`, `collector_injected_total{kind}`.
+
+#### 9.2.5 OpenSky 어댑터 (예약, 어댑터는 아직 만들지 않는다 — D17)
+`SourceAdapter` 포트만 있고 구현체는 없다. 출처 충돌 시험(검증 시나리오)이나 P4 이후 필요할 때 추가한다. 추가 시 참고할 사항(공식 문서 기준, 직접 호출로 검증하지 않음):
+- 호출: `GET https://opensky-network.org/api/states/all?lamin=33&lomin=124&lamax=39&lomax=132`. 인증은 OAuth2 client credentials(토큰 30분, 토큰 엔드포인트 `https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token`).
+- 한도: 일반 사용자 하루 4,000크레딧. 한국 박스(48 제곱도)는 호출당 2크레딧이므로 60초 간격이면 하루 2,880크레딧. 429 시 `X-Rate-Limit-Retry-After-Seconds`.
+- 응답 `states`는 18칸 배열의 배열. 인덱스: 0 icao24, 1 callsign, 3 time_position(초, null 가능), 4 last_contact, 5 lon, 6 lat, 7 baro_altitude(m), 8 on_ground, 9 velocity(m/s), 10 true_track, 11 vertical_rate(m/s), 13 geo_altitude(m), 14 squawk.
+- 변환: 고도 m×3.28084, 속도 m/s×1.943844, 수직속도 m/s×196.850394(반올림), 시각 초×1000. `source` = `opensky`.
 
 ### 9.3 processor
 
@@ -849,10 +858,10 @@ return 1
 spring.kafka.bootstrap-servers: localhost:29092
 # collector (8081) — 실시간 수집은 한국 항공영역만(D13)
 collector:
-  mode: opensky            # opensky | airplanes_live | replay
+  mode: adsb_fi            # adsb_fi | adsb_lol | replay  (opensky는 예약)
   bbox: { min-lat: 33, min-lon: 124, max-lat: 39, max-lon: 132 }
-  opensky: { poll-interval-ms: 60000 }
-  replay: { input: ./testdata/replay, format: readsb_hist, speed: 10, loop: false }
+  adsb: {poll-interval-ms: 5000, circles: [{lat: 36.0, lon: 125.0, nm: 250}, {lat: 36.0, lon: 130.0, nm: 250}]}
+  replay: {input: ./testdata/replay, format: report_jsonl, speed: 10, loop: false}
 # processor (8082): 9.3.9 표 참조
 # sink (8083)
 sink:
@@ -880,7 +889,7 @@ api:
 
 | 층         | 대상                                                     | 방법                                                                                                                                                                         |
 |-----------|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 단위        | `GeoUtil`, `Units`, 검증 규칙, phase 판정, OpenSky/readsb 매핑 | JUnit                                                                                                                                                                      |
+| 단위 | `GeoUtil`, `Units`, 검증 규칙, phase 판정, adsb.fi/adsb.lol 응답과 trace 매핑 | JUnit |
 | 구조        | 패키지 의존 방향, 벽시계 금지, 앱 간 의존 금지                           | ArchUnit (CONVENTIONS.md 6장)                                                                                                                                               |
 | 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 |
 | 통합        | collector→Kafka→processor→sink→Redis/MySQL             | Testcontainers. 골든 입력을 넣고 결과 행/키 수와 값 검증                                                                                                                                   |
@@ -907,14 +916,14 @@ api:
 
 ### P1. MVP 한 줄 연결 (약 1~2주)
 
-- collector(OpenSky 어댑터) → raw 발행. processor **최소 버전**: 검증 + 통과 → clean/state 발행(중복·이벤트 로직은 P3)
+- collector(adsb.fi 어댑터) → raw 발행. processor **최소 버전**: 검증 + 통과 → clean/state 발행(중복·이벤트 로직은 P3)
 - sink-redis(Lua 업서트), api(REST 1·2·7, WebSocket, index.html 생성)
 - **DoD**: 브라우저(`http://localhost:8080`)에서 한국 상공 항공기가 표시되고
   갱신된다. `curl "localhost:8080/api/v1/aircraft?min_lat=33&min_lon=124&max_lat=39&max_lon=132"` 가 `count>0`.
 
 ### P2. 이력과 리플레이 (약 1~2주)
 
-- 리플레이 러너(`readsb_hist`, 배속), 리플레이용 데이터 준비 스크립트
+- 리플레이 러너(`report_jsonl`, 배속), 리플레이용 데이터 준비 스크립트(`tools/replay`: adsb.lol 릴리스 → 한국 박스 필터 → JSONL)
 - sink-mysql(`track_points`, PartitionManager), api의 REST 3(항적, 24h 상한)·4(검색)
 - **DoD**: 항공기 클릭 시 과거 항적 표시. 리플레이로 같은 화면 재현. 같은 입력 2회 투입해도 `track_points` 행 수 불변. 파티션 자동 추가/삭제 동작 확인.
 
@@ -1064,13 +1073,14 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 
 ## 17. 외부 서비스 확인 사항과 주의
 
-1. OpenSky 인증 방식, 크레딧 계산, 토큰 엔드포인트, 응답 헤더 이름 — 구현 전 공식 문서로 확인
-2. airplanes.live 엔드포인트 경로 — 확인
-3. ADS-B Exchange 샘플 파일의 정확한 URL과 컬럼 — 확인
+1. adsb.fi v3: 초당 1회, 반경 250nm, 개인·비상업, 출처 표기와 링크 필수. 한도 초과 시 응답 형식은 문서에 없으므로 429/백오프 처리를 구현 시 실제 응답으로 확인
+2. adsb.lol: 한도가 문서마다 다르다(공식 하루 500회, README는 제한 없음) — 429와 `Retry-After` 처리 필수
+3. adsb.lol 과거 기록: 사용할 연도의 `globe_history_<연도>` 저장소와 릴리스 파일 이름·크기 확인(연도별 저장소는 연말에 아카이브될 수 있음), trace 점 형식은 readsb 문서(`README-json.md`) 기준
 4. OurAirports `airports.csv` 최신 URL과 컬럼 — 확인
 5. 지도 타일 제공처: 개발에는 데모 스타일, 운영에는 무료 티어 또는 자체 호스팅(PMTiles)
-6. 한국 영역 외로 수집 범위를 넓히면 호출 크레딧과 데이터량이 급증하므로 bbox 설정으로 통제한다.
+6. 한국 영역 외로 수집 범위를 넓히면 호출 수와 데이터량이 급증하므로 bbox 설정으로 통제한다. 반경 250nm 제한 때문에 원 두 개로 bbox를 덮고 bbox 밖은 폐기한다(9.2.1).
 7. 이벤트·검증 임계값은 모두 설정 키이며 기본값은 9.3.9에 있다.
+8. OpenSky(예약): 인증 방식, 크레딧 계산, 응답 헤더 이름은 어댑터를 만들 때 공식 문서로 다시 확인한다(9.2.5).
 
 ## 18. 용어집
 
