@@ -17,5 +17,9 @@ class ArchitectureTest {
                     .resideInAPackage("org.teamerum.common..")
                     .should()
                     .dependOnClassesThat()
-                    .resideInAnyPackage("org.springframework..", "org.apache.kafka..", "java.sql..", "javax.sql..");
+                    .resideInAnyPackage(
+                            "org.springframework..",
+                            "org.apache.kafka..",
+                            "java.sql..",
+                            "javax.sql..");
 }

@@ -3,9 +3,7 @@ package org.teamerum.common.model;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/**
- * 항공기 24비트 주소. 소문자 hex 6자로 정규화 (SPEC 5.1).
- * 정규화는 collector 어댑터에서 한 번만  */
+/** 항공기 24비트 주소. 소문자 hex 6자로 정규화 (SPEC 5.1). 정규화는 collector 어댑터에서 한 번만 */
 public record Icao24(String value) {
     private static final Pattern FORMAT = Pattern.compile("^[0-9a-f]{6}$");
 

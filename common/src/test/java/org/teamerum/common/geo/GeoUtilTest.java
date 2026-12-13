@@ -41,6 +41,7 @@ class GeoUtilTest {
 
     @Test
     void bboxRejectsInvalidLatitude() {
-        assertThatThrownBy(() -> new Bbox(-100, 0, 10, 10)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Bbox(-100, 0, 10, 10))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }
