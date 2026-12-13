@@ -23,6 +23,7 @@ class PollSchedulerTest {
 
     private AdsbPoller poller;
     private ReportPublisher publisher;
+    private CollectorMetrics metrics;
     private Clock clock;
     private PollScheduler scheduler;
 
@@ -30,6 +31,7 @@ class PollSchedulerTest {
     void setUp() {
         poller = mock(AdsbPoller.class);
         publisher = mock(ReportPublisher.class);
+        metrics = mock(CollectorMetrics.class);
         clock = mock(Clock.class);
         CollectorProperties props =
                 new CollectorProperties(
@@ -43,7 +45,7 @@ class PollSchedulerTest {
                                 3000,
                                 5000,
                                 List.of(new CollectorProperties.Circle(36.0, 125.0, 250))));
-        scheduler = new PollScheduler(poller, publisher, clock, props);
+        scheduler = new PollScheduler(poller, publisher, metrics, clock, props);
     }
 
     @Test
@@ -69,13 +71,28 @@ class PollSchedulerTest {
     @Test
     void 한_주기는_수집한_보고를_발행하고_쉴_시간을_돌려준다() {
         AircraftReport report = report("781bf7");
+        PollResult result = new PollResult(List.of(report), Map.of(), 2, 0, 0);
         when(clock.millis()).thenReturn(1000L, 3500L);
-        when(poller.pollOnce()).thenReturn(new PollResult(List.of(report), Map.of(), 2, 0, 0));
+        when(poller.pollOnce()).thenReturn(result);
+        when(publisher.publish(List.of(report))).thenReturn(1);
 
         long delayMs = scheduler.runCycle();
 
         verify(publisher).publish(List.of(report));
         assertThat(delayMs).isEqualTo(2500);
+    }
+
+    @Test
+    void 한_주기가_끝나면_결과와_발행_건수와_걸린_시간을_지표로_기록한다() {
+        AircraftReport report = report("781bf7");
+        PollResult result = new PollResult(List.of(report), Map.of(), 2, 0, 0);
+        when(clock.millis()).thenReturn(1000L, 3500L);
+        when(poller.pollOnce()).thenReturn(result);
+        when(publisher.publish(List.of(report))).thenReturn(1);
+
+        scheduler.runCycle();
+
+        verify(metrics).record(result, 1, 2500);
     }
 
     @Test

@@ -25,6 +25,7 @@ public class PollScheduler {
 
     private final AdsbPoller poller;
     private final ReportPublisher publisher;
+    private final CollectorMetrics metrics;
     private final Clock clock;
     private final long intervalMs;
     private final long callGapMs;
@@ -32,9 +33,14 @@ public class PollScheduler {
             Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "adsb-poll"));
 
     public PollScheduler(
-            AdsbPoller poller, ReportPublisher publisher, Clock clock, CollectorProperties props) {
+            AdsbPoller poller,
+            ReportPublisher publisher,
+            CollectorMetrics metrics,
+            Clock clock,
+            CollectorProperties props) {
         this.poller = poller;
         this.publisher = publisher;
+        this.metrics = metrics;
         this.clock = clock;
         this.intervalMs = props.adsb().pollIntervalMs();
         this.callGapMs = props.adsb().callGapMs();
@@ -67,10 +73,9 @@ public class PollScheduler {
     long runCycle() {
         long startMs = clock.millis();
         PollResult result = poller.pollOnce();
-        if (!result.reports().isEmpty()) {
-            publisher.publish(result.reports());
-        }
+        int emitted = result.reports().isEmpty() ? 0 : publisher.publish(result.reports());
         long elapsedMs = clock.millis() - startMs;
+        metrics.record(result, emitted, elapsedMs);
         return nextDelayMs(result, elapsedMs, intervalMs, callGapMs);
     }
 
