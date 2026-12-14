@@ -126,11 +126,15 @@ class RedisStateListenerTest {
     }
 
     private double count(String name) {
-        return registry.get(name).counter().count();
+        return registry.get(name).tag("sink", "redis").counter().count();
     }
 
     private double skipped(String reason) {
-        return registry.get("sink.records.skipped").tag("reason", reason).counter().count();
+        return registry.get("sink.records.skipped")
+                .tag("sink", "redis")
+                .tag("reason", reason)
+                .counter()
+                .count();
     }
 
     private static ConsumerRecord<String, String> record(String key, String value) {
