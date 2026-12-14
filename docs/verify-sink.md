@@ -41,6 +41,17 @@ docker exec scope1090-redis redis-cli zscore seen:aircraft 71be99  # 1000
 
 `docker stop scope1090-redis` → `ts_event_ms` 2000인 상태 발행 → 30초 뒤 `docker start scope1090-redis` → `hget ac:71be99 ts_event_ms`가 2000.
 
+## DLQ
+
+key `71be99`, 값 `{`를 발행한 뒤 확인한다.
+
+```bash
+docker exec scope1090-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+  --topic aircraft.dlq --from-beginning --timeout-ms 10000
+```
+
+`reason`이 `PARSE_ERROR`이고 `original_value`가 `{`인 봉투가 나온다.
+
 ## 메트릭
 
 ```bash
@@ -52,4 +63,5 @@ curl -s localhost:8083/actuator/prometheus | grep '^sink_'
 - 저장: `ts_event_ms` 1000, `geopos` 126.5000 37.5000, `seen` 점수 1000
 - 삭제: `exists` 0, `geo`·`seen` 점수 없음
 - 중단·복구: `ts_event_ms` 2000, 로그에 파티션 회수 없음
+- DLQ: `{"schema_version":1,"reason":"PARSE_ERROR","detail":"parse_error key=71be99","source_topic":"aircraft.state","source_partition":4,"source_offset":4,"original_value":"{",...}`, `parse_error` 메트릭 1
 - 메트릭: `sink_batch_size`, `sink_write_latency_seconds`, `sink_write_errors_total`, `sink_records_total`, `sink_records_skipped_total` 노출

@@ -27,7 +27,7 @@
 | 2.3 | 2026-12-14 | 리플레이를 collector 밖의 가짜 소스 서버로 변경(D20). 3, 6.1, 8, 9.2, 10, 12, 13장 반영 |
 | 2.4 | 2026-12-14 | tombstone 주기 작업을 P1로 이동, tombstone 1회 발행과 헤더 규칙(D21). 8, 9.3, 11, 13장 반영 |
 | 2.5 | 2026-12-14 | `on_ground` 추정은 조건을 만족할 때만 true로 하고 그 외에는 비워 둠, phase에서 값이 없을 때의 처리(D22). 9.3.3, 9.3.5 반영 |
-| 2.6 | 2026-12-14 | sink-redis의 처리 불가 메시지·재시도 규칙과 GEO 생략 조건(D23). 9.4.1, 9.4.4 반영 |
+| 2.6 | 2026-12-14 | sink-redis의 처리 불가 메시지의 DLQ 발행·재시도 규칙과 GEO 생략 조건(D23). 6.4, 7.1, 9.4.1, 9.4.4 반영 |
 
 ---
 
@@ -282,6 +282,8 @@ AircraftReport의 모든 필드(위치/운동 정보) + 아래 파생 필드.
 `reason`
 값: `PARSE_ERROR`, `INVALID_ICAO24`, `LAT_LON_RANGE`, `NULL_ISLAND`, `FUTURE_TIMESTAMP`, `IMPLIED_SPEED_TOO_HIGH`, `TOO_LATE`, `INTERNAL_ERROR`.
 
+sink-redis는 stream time이 없으므로 `failed_at_stream_ms`에 Kafka 레코드 timestamp를 넣는다(D23).
+
 ### 6.5 API 뷰 — AircraftView
 
 AircraftState 필드 + 서버 계산 필드: `age_sec`(= `stream_now_ms - ts_event_ms` 초), `stale`(age_sec > 60), `quality`(`flags`가
@@ -299,7 +301,7 @@ AircraftState 필드 + 서버 계산 필드: `age_sec`(= `stream_now_ms - ts_eve
 | aircraft.clean  | icao24 | 12  | delete, retention 3일  | AircraftState형(검증·중복제거 통과 + `late` 플래그) | processor → sink-mysql-clean                   |
 | aircraft.state  | icao24 | 12  | **compact**           | AircraftState 또는 tombstone              | processor → sink-redis, api                    |
 | aircraft.events | icao24 | 6   | delete, retention 7일  | AircraftEvent                           | processor → sink-mysql-events, api, (P5) agent |
-| aircraft.dlq    | (없음)   | 3   | delete, retention 14일 | DLQ 봉투                                  | processor → (수동 확인)                            |
+| aircraft.dlq    | (없음)   | 3   | delete, retention 14일 | DLQ 봉투                                  | processor, sink-redis → (수동 확인)                |
 
 - `aircraft.clean`의 값은 AircraftState와 동일 스키마에 `late`(boolean) 필드를 추가한 형태이다. `late=true`는 순서가 뒤바뀌어 늦게 도착한 점이며 **state
   토픽에는 반영하지 않는다**.
@@ -659,7 +661,7 @@ return 1
 
 - **tombstone**(값 null) 수신 시 `DEL ac:{icao24}`, `ZREM geo:aircraft`, `ZREM seen:aircraft`.
 - 파이프라이닝/배치 처리 후 오프셋 커밋.
-- 처리할 수 없는 메시지는 로그·메트릭 후 건너뛰고, Redis 쓰기 실패는 성공할 때까지 재시도한다(D23).
+- 처리할 수 없는 메시지는 `aircraft.dlq`로 보내고(해석 문제 `PARSE_ERROR`, key 문제 `INVALID_ICAO24`), Redis 쓰기와 DLQ 발행 실패는 성공할 때까지 재시도한다(D23).
 
 #### 9.4.2 sink-mysql
 
