@@ -10,8 +10,11 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.teamerum.common.Json;
 import org.teamerum.common.model.AircraftState;
+import org.teamerum.common.model.DlqEnvelope;
+import org.teamerum.common.model.DlqReason;
 import org.teamerum.common.model.Phase;
 import org.teamerum.sink.SinkMetrics;
+import org.teamerum.sink.port.DlqWriter;
 import org.teamerum.sink.port.StateChange;
 import org.teamerum.sink.port.StateWriter;
 
@@ -19,6 +22,7 @@ class RedisStateListenerTest {
 
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final List<List<StateChange>> writes = new ArrayList<>();
+    private final List<DlqEnvelope> dead = new ArrayList<>();
     private int acks;
 
     @Test
@@ -41,7 +45,7 @@ class RedisStateListenerTest {
     }
 
     @Test
-    void 처리할_수_없는_메시지는_건너뛰고_나머지를_전달한다() {
+    void 처리할_수_없는_메시지는_DLQ로_보내고_나머지를_전달한다() {
         deliver(
                 writes::add,
                 record("71be01", "{"),
@@ -56,6 +60,17 @@ class RedisStateListenerTest {
         assertThat(skipped("parse_error")).isEqualTo(4);
         assertThat(skipped("no_key")).isEqualTo(1);
         assertThat(skipped("key_mismatch")).isEqualTo(1);
+        assertThat(dead)
+                .extracting(DlqEnvelope::reason)
+                .containsExactly(
+                        DlqReason.PARSE_ERROR,
+                        DlqReason.PARSE_ERROR,
+                        DlqReason.PARSE_ERROR,
+                        DlqReason.PARSE_ERROR,
+                        DlqReason.INVALID_ICAO24,
+                        DlqReason.INVALID_ICAO24);
+        assertThat(dead.getFirst().originalValue()).isEqualTo("{");
+        assertThat(dead.getFirst().sourceTopic()).isEqualTo("aircraft.state");
         assertThat(acks).isEqualTo(1);
     }
 
@@ -73,9 +88,40 @@ class RedisStateListenerTest {
         assertThat(count("sink.records")).isZero();
     }
 
+    @Test
+    void 저장에_실패하면_DLQ로_보내지_않는다() {
+        StateWriter failing =
+                changes -> {
+                    throw new IllegalStateException("redis down");
+                };
+
+        assertThatThrownBy(() -> deliver(failing, record("71be01", "{")))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(dead).isEmpty();
+        assertThat(skipped("parse_error")).isZero();
+    }
+
+    @Test
+    void DLQ_발행에_실패하면_ack하지_않는다() {
+        DlqWriter failing =
+                envelopes -> {
+                    throw new IllegalStateException("kafka down");
+                };
+
+        assertThatThrownBy(() -> deliver(writes::add, failing, record("71be01", "{")))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(acks).isZero();
+    }
+
     @SafeVarargs
     private void deliver(StateWriter writer, ConsumerRecord<String, String>... records) {
-        new RedisStateListener(writer, new SinkMetrics(registry))
+        deliver(writer, dead::addAll, records);
+    }
+
+    @SafeVarargs
+    private void deliver(
+            StateWriter writer, DlqWriter dlq, ConsumerRecord<String, String>... records) {
+        new RedisStateListener(writer, dlq, new SinkMetrics(registry))
                 .onMessage(List.of(records), () -> acks++);
     }
 

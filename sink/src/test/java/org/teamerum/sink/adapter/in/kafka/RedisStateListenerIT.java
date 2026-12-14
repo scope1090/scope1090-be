@@ -5,8 +5,12 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doThrow;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +22,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.teamerum.common.Json;
 import org.teamerum.common.model.AircraftState;
+import org.teamerum.common.model.DlqEnvelope;
 import org.teamerum.common.model.Phase;
 import org.teamerum.common.model.Topics;
 import org.teamerum.sink.port.StateWriter;
@@ -62,11 +67,29 @@ class RedisStateListenerIT {
     }
 
     @Test
-    void 잘못된_메시지_뒤의_정상_메시지를_처리한다() {
+    void 잘못된_메시지는_DLQ로_보내고_뒤의_정상_메시지를_처리한다() {
         send("71be02", "{");
         send("71be02", json("71be02", 1_000, 37.5));
 
         await(() -> stored("71be02"));
+        try (var consumer =
+                new KafkaConsumer<>(
+                        Map.<String, Object>of(
+                                "bootstrap.servers", KAFKA.getBootstrapServers(),
+                                "group.id", "dlq-check",
+                                "auto.offset.reset", "earliest"),
+                        new StringDeserializer(),
+                        new StringDeserializer())) {
+            consumer.subscribe(List.of(Topics.DLQ));
+            List<DlqEnvelope> dead = new ArrayList<>();
+            await(() -> {
+                consumer.poll(Duration.ofMillis(200))
+                        .forEach(r -> dead.add(Json.fromJson(r.value(), DlqEnvelope.class)));
+                return !dead.isEmpty();
+            });
+            assertThat(dead.getFirst().originalValue()).isEqualTo("{");
+            assertThat(dead.getFirst().sourceTopic()).isEqualTo(Topics.STATE);
+        }
     }
 
     @Test
