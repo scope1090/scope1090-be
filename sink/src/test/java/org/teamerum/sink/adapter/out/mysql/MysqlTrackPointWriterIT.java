@@ -65,7 +65,7 @@ class MysqlTrackPointWriterIT {
     }
 
     @Test
-    void storesEveryColumn() {
+    void 모든_컬럼이_저장된다() {
         AircraftReport report =
                 report(TS)
                         .callsign("KAL123")
@@ -111,7 +111,7 @@ class MysqlTrackPointWriterIT {
     }
 
     @Test
-    void storesNullForMissingFields() {
+    void 없는_값은_null로_저장되고_late는_false다() {
         writer.write(List.of(state(TS)));
 
         Map<String, Object> row = row();
@@ -133,7 +133,7 @@ class MysqlTrackPointWriterIT {
     }
 
     @Test
-    void keepsRowCountWhenSameBatchIsWrittenTwice() {
+    void 같은_배치를_두_번_저장해도_행_수가_같다() {
         List<AircraftState> batch = List.of(state(TS), state(TS + 1000));
 
         writer.write(batch);
@@ -143,7 +143,7 @@ class MysqlTrackPointWriterIT {
     }
 
     @Test
-    void keepsFirstValueForSamePoint() {
+    void 같은_점을_다시_저장하면_처음_값이_남는다() {
         writer.write(List.of(stateWithCallsign("KAL123")));
         writer.write(List.of(stateWithCallsign("AAR456")));
 
@@ -151,7 +151,7 @@ class MysqlTrackPointWriterIT {
     }
 
     @Test
-    void writesBatchWithFewInsertStatements() {
+    void 대량_배치는_적은_INSERT_문으로_저장한다() {
         List<AircraftState> batch = IntStream.range(0, 5000).mapToObj(i -> state(TS + i)).toList();
         long before = insertStatements();
 
@@ -162,7 +162,7 @@ class MysqlTrackPointWriterIT {
     }
 
     @Test
-    void ignoresEmptyBatch() {
+    void 빈_배치는_저장하지_않는다() {
         writer.write(List.of());
 
         assertThat(count()).isZero();
