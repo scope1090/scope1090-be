@@ -14,6 +14,7 @@ spring:
         linger.ms: 20
         request.timeout.ms: 10000
         delivery.timeout.ms: 30000
+        max.block.ms: 5000
 
 server:
   port: 8081
