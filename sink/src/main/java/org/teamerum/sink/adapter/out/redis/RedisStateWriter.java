@@ -25,6 +25,7 @@ public class RedisStateWriter implements StateWriter {
     static final String SEEN_KEY = "seen:aircraft";
     private static final String STATE_KEY_PREFIX = "ac:";
     private static final double MAX_GEO_LAT = 85;
+    private static final double MAX_GEO_LON = 180;
 
     private final StringRedisTemplate redis;
     private final byte[] upsertScript = load("redis/upsert-state.lua");
@@ -66,7 +67,8 @@ public class RedisStateWriter implements StateWriter {
         args.add(state.icao24());
         args.add(Double.toString(state.lon()));
         args.add(Double.toString(state.lat()));
-        args.add(Math.abs(state.lat()) > MAX_GEO_LAT ? "0" : "1");
+        boolean geo = Math.abs(state.lat()) <= MAX_GEO_LAT && Math.abs(state.lon()) <= MAX_GEO_LON;
+        args.add(geo ? "1" : "0");
         addFields(args, state);
         connection.scriptingCommands().evalSha(sha, ReturnType.INTEGER, 3, bytes(args));
     }
