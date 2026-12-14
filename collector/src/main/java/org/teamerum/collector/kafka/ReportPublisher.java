@@ -30,14 +30,15 @@ public class ReportPublisher {
             try {
                 String value = Json.toJson(report);
                 kafka.send(Topics.RAW, report.icao24(), value)
-                        .whenComplete((result, error) -> {
-                            if (error != null) {
-                                log.warn(
-                                        "send failed icao24={}: {}",
-                                        report.icao24(),
-                                        error.toString());
-                            }
-                        });
+                        .whenComplete(
+                                (result, error) -> {
+                                    if (error != null) {
+                                        log.warn(
+                                                "send failed icao24={}: {}",
+                                                report.icao24(),
+                                                error.toString());
+                                    }
+                                });
                 requested++;
             } catch (RuntimeException e) {
                 log.warn("publish skipped icao24={}: {}", report.icao24(), e.toString());

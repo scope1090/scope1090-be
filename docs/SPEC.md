@@ -423,7 +423,7 @@ interface SourceAdapter { List<AircraftReport> poll() ; }   // 소스 어댑터
 | `r` | registration |
 | `type` | sig_type |
 
-- `ts_ingest_ms` = 응답 수신 시점 벽시계(`source=replay`이면 응답의 `now`, 9.2.3), `source` = `adsb_fi`.
+- `ts_ingest_ms` = 응답 수신 시점 벽시계(`source=replay`이면 응답의 `now`, 9.2.3), `source` = `collector.source` 값(기본 `adsb_fi`).
 - 호출 주기: `collector.adsb.poll-interval-ms=5000`. 원 0 → 원 1 순서로 호출하고 두 호출 사이에 `call-gap-ms`(1200)만큼 쉰다(소스 제한 초당 1회). 한 주기가 주기보다 오래 걸리면 호출 간격만 쉬고 다음 주기를 시작한다(주기가 겹치지 않는다).
 - **한쪽 원만 실패**(타임아웃, 5xx, 해석 실패)하면 성공한 원의 결과만 발행하고 실패를 `collector_poll_errors_total`로 센다. 두 원이 모두 실패하면 그 주기는 발행하지 않는다. 실패한 원은 다음 주기에 다시 호출한다.
 - **429**: 남은 원은 호출하지 않고(제한은 IP 기준) `Retry-After`(초)만큼 쉰다. 헤더가 없거나 읽을 수 없으면 `rate-limit-backoff-ms`(10000), 최대 `rate-limit-max-ms`(60000)로 제한한다. 연속 429에 대한 지수 백오프는 P1에서는 두지 않는다. 429를 반복하면 IP가 제한될 수 있으므로 반복되면 백오프를 추가한다.
@@ -457,12 +457,18 @@ collector 밖의 **가짜 소스 서버**(별도 저장소, Python)가 adsb.fi�
 | 9번 | sig_type |
 
   플래그: 1=오래된 위치, 2=새 구간 시작, 4=수직속도가 기하, 8=고도가 기하.
-- 재생: 서버가 JSONL을 읽어 시뮬레이션 시각 `T`를 두고 응답마다 `T += poll-interval-ms × 배속`으로 진행한다. 응답의 `now = T`, 각 항공기는 `ts ≤ T`인 가장 최근 점이며 `seen_pos = (T − ts)/1000`이다. `source=replay`이면 collector는 `ts_ingest_ms`를 응답의 `now`로 정하므로 `ts_event_ms ≤ ts_ingest_ms`가 항상 성립한다. 같은 점이 연속 응답에 나오는 것은 라이브와 같다(9.2.1).
+- 재생: 서버가 JSONL을 읽어 시뮬레이션 시각 `T`를 `T = 시작 시각 + 실제 경과 시간 × 배속`으로 계산한다(요청 횟수와 무관하고 collector의 주기 설정과 429 대기를 그대로 반영한다). 응답의 `now = T`, 각 항공기는 `ts ≤ T`인 가장 최근 점이며 `seen_pos = (T − ts)/1000`이다. `source=replay`이면 collector는 `ts_ingest_ms`를 응답의 `now`로 정하므로 `ts_event_ms ≤ ts_ingest_ms`가 항상 성립한다. 같은 점이 연속 응답에 나오는 것은 라이브와 같다(9.2.1).
+- 응답에서 `seen_pos`가 상한(`--max-seen-pos-sec`, 기본 60, D18 실측 최대 약 60초)을 넘는 항공기는 제외한다(항적이 끝난 항공기가 계속 응답에 남지 않게 한다).
+- **배속 제한**: 폴링 사이 시뮬레이션 간격은 `주기 × 배속`이다. 이 값이 `stale.signal-lost-ms`(300초)를 넘으면 정상 항공기가 `SIGNAL_LOST`로 보이므로 `주기 × 배속`이 300초 미만이 되도록 `collector.adsb.poll-interval-ms`를 줄인다. 한 주기는 원 두 개와 `call-gap-ms` 때문에 약 2.5초 아래로 내릴 수 없어 100배속은 경계에 있다. 이 경우 원을 하나만 쓰는 설정으로 측정한다.
 - 서버는 JSONL을 스트리밍으로 읽는다(파일 전체를 메모리에 올리지 않는다).
 - **오염 주입(Chaos) 옵션**(검증용, 기본 0, 서버 옵션):
-  - `--dup-rate=0.02` : 해당 비율만큼 같은 레코드를 한 번 더 응답에 담는다
-  - `--late-rate=0.01 --late-sec=30` : 해당 비율을 지정 초만큼 **늦게**(시뮬레이션 시계 기준) 담는다
-  - `--glitch-rate=0.001` : `(0,0)`, 위도 범위 초과, 잘못된 icao24, 순간이동 좌표를 섞어 담는다
+  - `--dup-rate=0.02` : 해당 비율만큼 **다음 주기에** 직전에 보낸 점을 다시 응답에 담는다 → `processor_duplicates_total`
+  - `--late-rate=0.01 --late-sec=30` : 해당 비율을 더 새 점을 보낸 **다음 주기에** 지정 초만큼 늦은 점으로 담는다 → `processor_late_total{outcome}`
+  - `--glitch-rate=0.001` : 아래 종류를 섞어 담는다.
+    - `(0,0)`, 위도 범위 초과 → collector에서 `out_of_bbox`로 폐기되므로 `collector_dropped_total` 증가분으로 비교
+    - 잘못된 icao24 → collector에서 `invalid_icao24`로 폐기되므로 `collector_dropped_total` 증가분으로 비교
+    - bbox 안 순간이동 좌표 → processor `IMPLIED_SPEED_TOO_HIGH`, `processor_dropped_total` 증가분으로 비교
+  - collector는 한 주기에서 `icao24`당 `ts_event_ms`가 가장 큰 1건만 남기므로(`ReportMerger`), 같은 응답이나 같은 주기에 담은 중복·늦은 점은 processor까지 가지 않는다. 그래서 위처럼 주기를 나누어 담는다.
   - 주입 건수는 서버가 **응답에 실제로 담아 보낸 것만** 세어 지표 `replay_injected_total{kind}`로 노출한다. 같은 점을 다시 폴링하면 자연 중복도 생기므로, 검증은 주입 없는 기준 실행 대비 증가분으로 비교한다.
 - 라이브 소스와 **동시에** 실행하지 않는다(상태를 오염시킴). 소스는 하나만 켠다.
 
@@ -929,8 +935,8 @@ api:
 | 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 ⑨값이 없는 신호(편명 미수신·유지·만료·새 값·late 점) |
 | 통합        | collector→Kafka→processor→sink→Redis/MySQL             | Testcontainers. 골든 입력을 넣고 결과 행/키 수와 값 검증                                                                                                                                   |
 | 멱등        | 같은 입력 2회 처리                                            | Redis 값 불변, MySQL 행 수 불변(UNIQUE 키)                                                                                                                                         |
-| E2E(리플레이) | 오염 주입 리플레이                                             | 서버가 응답에 담은 주입 건수(`replay_injected_total`)와, 주입 없는 기준 실행 대비 DLQ/중복 카운트 증가분이 일치하는지 검증 |
-| 부하        | speed 1→10→100→0                                       | 처리량, lag, 지연, CPU/메모리 기록(P4)                                                                                                                                               |
+| E2E(리플레이) | 오염 주입 리플레이 | 서버가 응답에 담은 종류별 주입 건수(`replay_injected_total{kind}`)와, 주입 없는 기준 실행 대비 증가분이 일치하는지 검증: 중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`(범위·icao24)와 `processor_dropped_total`(순간이동) |
+| 부하        | speed 1→10→100                                       | 처리량, lag, 지연, CPU/메모리 기록(P4)                                                                                                                                               |
 | 장애        | 앱/브로커 강제 종료                                            | lag 회복 시간, 중복/유실 여부                                                                                                                                                        |
 
 골든 데이터셋은 `testdata/`에 작은 jsonl(수백 줄)로 두고, 기대 결과도 함께 커밋한다.
@@ -966,8 +972,8 @@ api:
 
 - processor 전체 구현(9.3.3~9.3.8): 중복/순서/순간이동/플래그/phase/이벤트(이륙·착륙 포함)/펑추에이터. 12장 `TopologyTestDriver` 시나리오 전부 통과
 - sink-mysql-events(`flight_events`), api의 REST 5·6, 이벤트/DLQ 확인용 Grafana 패널
-- **DoD**: 오염 주입 리플레이(dup 2%, late 1%, glitch 0.1%)에서 주입 없는 기준 실행 대비 `processor_duplicates_total`/`processor_dropped_total`의 증가분이 서버가 응답에 담은 주입 건수와
-  허용 오차 내 일치. 공항별 이륙/착륙 이벤트가 `/airports/{icao}/traffic`에 나온다.
+- **DoD**: 오염 주입 리플레이(dup 2%, late 1%, glitch 0.1%)에서 주입 없는 기준 실행 대비 증가분이 종류별 주입 건수와 허용 오차 내 일치(중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`/`processor_dropped_total`).
+  공항별 이륙/착륙 이벤트가 `/airports/{icao}/traffic`에 나온다.
 - `common`의 `AirportIndex`(+단위 테스트), `tools/fetch-static.sh`(OurAirports `airports.csv`): 이벤트 규칙(이륙/착륙, 공항 진입/이탈)에서 사용
 
 ### P4. 규모와 안정성 (약 2주, 둘 다)
