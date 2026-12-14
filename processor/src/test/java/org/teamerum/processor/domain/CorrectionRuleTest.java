@@ -77,12 +77,11 @@ class CorrectionRuleTest {
     }
 
     @Test
-    void 고도와_속도가_모두_범위_밖이면_두_플래그가_함께_붙는다() {
+    void 고도와_속도가_모두_범위_밖이면_두_플래그가_enum_선언_순서로_붙는다() {
         CorrectionResult result =
                 rule.apply(base().altBaroFt(99999).gsKt(3000.0).onGround(false).build());
 
-        assertThat(result.flags())
-                .containsExactlyInAnyOrder(StateFlag.ALT_SUSPECT, StateFlag.SPEED_SUSPECT);
+        assertThat(result.flags()).containsExactly(StateFlag.ALT_SUSPECT, StateFlag.SPEED_SUSPECT);
     }
 
     @Test
@@ -142,5 +141,17 @@ class CorrectionRuleTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new CorrectionRule(1000, 1000, 1500.0))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 결과의_플래그는_수정할_수_없고_입력_집합이_바뀌어도_영향받지_않는다() {
+        java.util.Set<StateFlag> source = java.util.EnumSet.of(StateFlag.SPEED_SUSPECT);
+        CorrectionResult result = new CorrectionResult(base().onGround(false).build(), source);
+
+        source.add(StateFlag.ALT_SUSPECT);
+
+        assertThat(result.flags()).containsExactly(StateFlag.SPEED_SUSPECT);
+        assertThatThrownBy(() -> result.flags().add(StateFlag.POS_RESET))
+                .isInstanceOf(UnsupportedOperationException.class);
     }
 }
