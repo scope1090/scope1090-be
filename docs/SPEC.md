@@ -502,10 +502,10 @@ Source(aircraft.raw)
         └─> Sink aircraft.dlq
 ```
 
-- `track-ctx`: `KeyValueStore<String, TrackContext>`(영속, changelog 활성). 키는 icao24.
+- `track-ctx`: `KeyValueStore<String, byte[]>`(영속, changelog 활성). 키는 icao24, 값은 `TrackContext`를 JSON으로 직렬화한 바이트.
 - 다중 출력은 `context.forward(record, "<childName>")`로 한다.
-- 역직렬화 실패(JSON 파싱 불가)는 DLQ `PARSE_ERROR`로 보낸다(스트림을 죽이지 않는다). 커스텀 `DeserializationExceptionHandler`를 쓰거나 값
-  serde를 `Optional` 래핑한다.
+- `aircraft.raw`는 값을 `String`으로 읽고 프로세서 안에서 `AircraftReport`로 파싱한다. 값이 null이거나 JSON 파싱이 안 되면 DLQ `PARSE_ERROR`로 보낸다(스트림을 죽이지 않는다). 원본 값은 DLQ 봉투에 그대로 남긴다.
+- `track-ctx` 값을 읽을 수 없으면 DLQ `INTERNAL_ERROR`로 보내고, 저장된 값은 덮어쓰지 않는다. 처리는 다음 레코드로 이어진다.
 
 #### 9.3.2 TrackContext (저장 상태, 내부 전용)
 
