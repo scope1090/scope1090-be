@@ -95,3 +95,8 @@
 - **이유**: `HSET`만으로는 이번 상태에 없는 고도·속도 등 옛 값이 남는다. 편명은 신호에 따라 빠질 수 있어 유지하되, 이전 편명이 계속 남지 않도록 시간을 제한한다. 유지 로직을 processor 한 곳에 두면 Redis와 api가 같은 값을 갖는다.
 - **알려진 한계**: `track_points`에서는 실제 수신값과 채운 값을 구분할 수 없다. 기본 10분은 실측 근거가 없어 조정할 수 있다. 리플레이 입력은 준비 단계(SPEC 9.2.3)에서 `callsign`을 이어받으므로 10분 제한이 적용되지 않는다.
 - **영향**: processor(`TrackContext`, 처리 알고리즘, 주기 작업, 설정), sink-redis(Lua), sink-mysql(채운 값이 `track_points`에 저장), api(표시하는 값). `common/model` 필드, `flags`, DB 스키마 변경은 없다.
+
+## D20. 리플레이는 collector 밖의 가짜 소스 서버로 한다 (2026-12-14)
+- **결정**: (1) 리플레이는 별도 저장소(Python)의 가짜 소스 서버가 adsb.fi 응답 형식으로 돌려주고, collector는 `collector.adsb.base-url`만 바꿔 호출한다. (2) `collector.source`(`adsb_fi`/`adsb_lol`/`replay`)를 추가하고, `source=replay`이면 `ts_ingest_ms`를 응답의 `now`에서 가져온다. (3) `ts_event_ms`는 보정하지 않고, 배속은 서버가 `now`를 진행시키는 크기로 정한다. (4) 평소는 실제 데이터, 부하는 합성 데이터를 섞는다. (5) 오염 주입은 서버가 하고 응답에 담은 건수만 센다. 검증은 주입 없는 기준 실행 대비 증가분으로 한다. (6) 새 저장소는 조직에 두고 SPEC 9.2.3의 변환 규칙(편명 이어받기 포함)을 옮긴다. (7) 최대 속도 측정용 Kafka 직접 발행 도구는 P4에서 정한다.
+- **이유**: 리플레이가 collector의 실제 경로(어댑터, 파서, 병합, 429·타임아웃 처리)까지 통과해야 전체 파이프라인을 검증한다. `ts_ingest_ms`를 응답의 `now`로 두면 배속을 쓰면서도 `ts_event_ms ≤ ts_ingest_ms`가 유지되고 SPEC 8.1과 일치한다. 서버가 지연, 429, 5xx를 낼 수 있어 소스 장애도 재현한다.
+- **영향**: collector(`collector.source`, 수집 시각 규칙), docs(SPEC 3·6.1·8·9.2·10·12·13장, CONVENTIONS §2), 새 저장소. `common/model` 변경 없음.
