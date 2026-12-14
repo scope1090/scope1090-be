@@ -18,7 +18,6 @@ import org.teamerum.sink.port.StateChange;
 import org.teamerum.sink.port.StateWriter;
 import tools.jackson.databind.JsonNode;
 
-/** 최신 상태를 ac:{icao24}, geo:aircraft, seen:aircraft에 저장한다 (SPEC 9.4.1). */
 @Component
 public class RedisStateWriter implements StateWriter {
 
@@ -39,7 +38,6 @@ public class RedisStateWriter implements StateWriter {
         if (changes.isEmpty()) {
             return;
         }
-        // 파이프라인 안에서는 NOSCRIPT를 받아 다시 보낼 수 없으므로 배치마다 먼저 적재한다.
         String sha =
                 redis.execute(
                         (RedisCallback<String>)
@@ -80,7 +78,6 @@ public class RedisStateWriter implements StateWriter {
         connection.zSetCommands().zRem(SEEN_KEY.getBytes(StandardCharsets.UTF_8), member);
     }
 
-    /** 필드명은 snake_case, null 필드는 넣지 않고 flags는 쉼표로 잇는다. */
     private static void addFields(List<String> args, AircraftState state) {
         for (var field : Json.mapper().valueToTree(state).properties()) {
             JsonNode value = field.getValue();

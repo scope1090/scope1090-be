@@ -8,7 +8,6 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-/** CONVENTIONS 2장: 포트는 저장 기술을 모르고, ~Writer 포트는 인터페이스다. */
 @AnalyzeClasses(
         packages = "org.teamerum.sink",
         importOptions = ImportOption.DoNotIncludeTests.class)

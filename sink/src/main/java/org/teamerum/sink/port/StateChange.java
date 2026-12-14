@@ -3,7 +3,6 @@ package org.teamerum.sink.port;
 import java.util.Objects;
 import org.teamerum.common.model.AircraftState;
 
-/** 항공기 한 대의 최신 상태 변경. state가 null이면 tombstone(추적 종료)이다. */
 public record StateChange(String icao24, AircraftState state) {
 
     public StateChange {
