@@ -79,7 +79,7 @@ public class PollScheduler {
         return nextDelayMs(result, elapsedMs, intervalMs, callGapMs);
     }
 
-    /** 주기에서 걸린 시간을 뻄(호출 간격 아래로는 내려가지 않음), 429면 그 대기 시간 이상 t쉼 */
+    /** 주기에서 걸린 시간을 뺌(호출 간격 아래로는 내려가지 않음), 429면 그 대기 시간 이상 쉼 */
     static long nextDelayMs(PollResult result, long elapsedMs, long intervalMs, long callGapMs) {
         long delayMs = Math.max(intervalMs - elapsedMs, callGapMs);
         return Math.max(delayMs, result.rateLimitWaitMs());
