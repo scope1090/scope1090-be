@@ -83,3 +83,76 @@ curl -s localhost:8082/actuator/prometheus | grep -E "^processor_(records_in|tom
 - `processor_dropped_total{reason}`: 사유별 DLQ 건수. 입력 = clean 건수 + DLQ 건수
 - `processor_tombstones_total`: 발행한 tombstone 수
 - `processor_store_size`: 주기 작업 때 센 `track-ctx` 키 수(태스크별 합)
+
+## tombstone과 ctx 정리
+
+주기 작업은 **stream time**(입력 레코드의 `ts_ingest_ms`)으로 돈다. 벽시계가 아니라서 실제로 10분, 30분을 기다릴 필요가 없다. 대신 새 레코드가 들어와야 시간이 진행하고, stream time은 **파티션별**로 진행한다.
+
+기본 설정(SPEC 9.3.9)은 마지막 갱신 후 `stale.tombstone-ms` 10분에 tombstone 발행, `ctx.retention-ms` 30분에 ctx 삭제다. 위 "정상 레코드"의 `a1b2c3`(`ts_ingest_ms` 1797262467638)를 대상으로 쓴다.
+
+시간을 앞당기려면 **잘못된 레코드**를 쓴다. `lat`가 범위를 벗어나면 DLQ로 가므로 ctx와 `state`에 영향이 없고, `ts_ingest_ms`만으로 stream time이 진행한다. 모든 파티션(12개)에 도달하도록 키를 40개 쓴다.
+
+### 10분 뒤: tombstone 발행
+
+`a1b2c3`보다 11분 뒤(`+11*60000`)인 레코드를 넣는다.
+
+```bash
+T=$((1797262467638 + 11*60000))
+E=$((T-1000))
+for i in $(seq 1 40); do
+  k=$(printf 'b%05x' $i)
+  echo "$k|{\"schema_version\":1,\"icao24\":\"$k\",\"callsign\":\"ADV$i\",\"lat\":123.4,\"lon\":127.0,\"alt_baro_ft\":30000,\"gs_kt\":450.0,\"vrate_fpm\":0,\"on_ground\":false,\"ts_event_ms\":$E,\"ts_ingest_ms\":$T,\"source\":\"adsb_fi\",\"sig_type\":\"adsb_icao\"}"
+done | MSYS_NO_PATHCONV=1 docker exec -i scope1090-kafka /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server kafka:9092 --topic aircraft.raw \
+  --property parse.key=true --property key.separator='|'
+```
+
+메트릭을 확인한다.
+
+```bash
+curl -s localhost:8082/actuator/prometheus | grep -E "^processor_(records_in|tombstones|store_size)"
+```
+
+`processor_tombstones_total`이 늘고, `processor_store_size`는 tombstone만 나가고 ctx가 남은 키 수만큼이다(`a1b2c3`만 있었다면 1).
+
+`state` 토픽에서 tombstone만 걸러 본다. 일반 레코드는 헤더가 `NO_HEADERS`로, tombstone은 헤더 `schema_version:1`에 값 `null`로 찍힌다.
+
+```bash
+MSYS_NO_PATHCONV=1 docker exec scope1090-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 --topic aircraft.state \
+  --from-beginning --property print.key=true --property print.headers=true \
+  --timeout-ms 5000 2>/dev/null | grep -P "^schema_version:1\t"
+```
+
+`schema_version:1	a1b2c3	null`이 나온다. 같은 키가 두 번 나오지 않아야 한다.
+
+```bash
+... | cut -f2 | sort | uniq -d     # 출력이 없어야 한다
+```
+
+### 30분 뒤: ctx 삭제
+
+`a1b2c3`보다 31분 뒤인 레코드를 넣는다. 키는 겹치지 않게 다른 범위를 쓴다.
+
+```bash
+T=$((1797262467638 + 31*60000))
+E=$((T-1000))
+for i in $(seq 41 80); do
+  k=$(printf 'b%05x' $i)
+  echo "$k|{\"schema_version\":1,\"icao24\":\"$k\",\"callsign\":\"ADV$i\",\"lat\":123.4,\"lon\":127.0,\"alt_baro_ft\":30000,\"gs_kt\":450.0,\"vrate_fpm\":0,\"on_ground\":false,\"ts_event_ms\":$E,\"ts_ingest_ms\":$T,\"source\":\"adsb_fi\",\"sig_type\":\"adsb_icao\"}"
+done | MSYS_NO_PATHCONV=1 docker exec -i scope1090-kafka /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server kafka:9092 --topic aircraft.raw \
+  --property parse.key=true --property key.separator='|'
+```
+
+```bash
+curl -s localhost:8082/actuator/prometheus | grep -E "^processor_(records_in|tombstones|store_size)"
+```
+
+`processor_store_size`가 0이 되고 `processor_tombstones_total`은 그대로다. ctx만 지우고 tombstone은 추가로 나가지 않는다.
+
+### 주의
+
+- `raw`나 `state`에 기존 데이터가 있으면 그 키들도 같이 정리되어 tombstone과 `store_size` 값이 예상보다 크다. 값이 어긋나면 기준 메트릭을 먼저 기록해 두고 증가분으로 비교한다.
+- 입력이 들어오지 않는 파티션의 ctx는 정리되지 않는다(stream time이 진행하지 않는다).
+- 한 번 투입한 `ts_ingest_ms`보다 과거 값을 다시 넣어도 stream time은 되돌아가지 않는다. 재시험하려면 새 키를 쓰거나 `state`/`raw`를 정리하고 처음부터 한다.
