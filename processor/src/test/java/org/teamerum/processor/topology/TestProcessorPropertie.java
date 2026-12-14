@@ -315,6 +315,39 @@ class TrackProcessorTest {
         assertThat(out.getHeaders().lastHeader("emit_wall_ms")).isNotNull();
     }
 
+    @Test
+    void track_ctx_값을_읽을_수_없으면_INTERNAL_ERROR로_dlq에_나오고_저장_값은_그대로다() {
+        KeyValueStore<String, byte[]> store =
+                driver.getKeyValueStore(TopologyConfig.STORE_TRACK_CTX);
+        byte[] garbage = "garbage".getBytes(StandardCharsets.UTF_8);
+        store.put("abc123", garbage);
+        AircraftReport report = base().altBaroFt(10000).onGround(false).build();
+
+        send(report);
+
+        DlqEnvelope envelope = readDlq();
+        assertThat(envelope.reason()).isEqualTo(DlqReason.INTERNAL_ERROR);
+        assertThat(envelope.originalValue()).isEqualTo(Json.toJson(report));
+        assertThat(clean.isEmpty()).isTrue();
+        assertThat(state.isEmpty()).isTrue();
+        assertThat(store.get("abc123")).isEqualTo(garbage);
+        assertThat(dropped(DlqReason.INTERNAL_ERROR)).isEqualTo(1.0);
+    }
+
+    @Test
+    void 한_항공기의_ctx가_깨져도_다른_항공기는_계속_처리한다() {
+        KeyValueStore<String, byte[]> store =
+                driver.getKeyValueStore(TopologyConfig.STORE_TRACK_CTX);
+        store.put("abc123", "garbage".getBytes(StandardCharsets.UTF_8));
+
+        send(base().icao24("abc123").altBaroFt(10000).onGround(false).build());
+        send(base().icao24("def456").altBaroFt(10000).onGround(false).build());
+
+        assertThat(readDlq().reason()).isEqualTo(DlqReason.INTERNAL_ERROR);
+        assertThat(readState().icao24()).isEqualTo("def456");
+        assertThat(state.isEmpty()).isTrue();
+    }
+
     // ---- 지표 ----
 
     @Test

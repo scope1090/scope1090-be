@@ -24,7 +24,6 @@ import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.ReportValidator;
 import org.teamerum.processor.domain.TrackContext;
 
-/** aircraft.raw의 점 1건을 처리한다 */
 public final class TrackProcessor implements Processor<String, String, String, String> {
 
     private static final List<String> COPIED_HEADERS = List.of("emit_wall_ms", "schema_version");
@@ -69,7 +68,13 @@ public final class TrackProcessor implements Processor<String, String, String, S
         }
 
         String key = report.icao24();
-        TrackContext previous = TrackContextCodec.deserialize(store.get(key));
+        TrackContext previous;
+        try {
+            previous = TrackContextCodec.deserialize(store.get(key));
+        } catch (IllegalStateException e) {
+            toDlq(record, DlqReason.INTERNAL_ERROR, "track-ctx unreadable");
+            return;
+        }
 
         CorrectionResult corrected = correctionRule.apply(report);
         Phase phase = phaseClassifier.classify(corrected.report());
