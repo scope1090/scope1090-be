@@ -1,6 +1,7 @@
 package org.teamerum.collector.kafka;
 
 import java.util.List;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -29,7 +30,7 @@ public class ReportPublisher {
         for (AircraftReport report : reports) {
             try {
                 String value = Json.toJson(report);
-                kafka.send(Topics.RAW, report.icao24(), value)
+                kafka.send(new ProducerRecord<>(Topics.RAW, report.icao24(), value))
                         .whenComplete((result, error) -> {
                             if (error != null) {
                                 log.warn(
