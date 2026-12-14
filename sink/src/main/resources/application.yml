@@ -1,8 +1,17 @@
 spring:
   application:
     name: scope1090-sink
+  data:
+    redis:
+      host: ${sink.redis.host}
+      port: ${sink.redis.port}
 server:
   port: 8083
+
+sink:
+  redis:
+    host: localhost
+    port: 6379
 
 management:
   endpoints:
