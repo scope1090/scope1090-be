@@ -24,6 +24,11 @@ public final class TopologyConfig {
     private TopologyConfig() {}
 
     public static Topology build(ProcessorProperties props, TrackProcessorMetrics metrics) {
+        return apply(new Topology(), props, metrics);
+    }
+
+    public static Topology apply(
+            Topology topology, ProcessorProperties props, TrackProcessorMetrics metrics) {
         ReportValidator validator = new ReportValidator(props.validation().futureSkewMs());
         CorrectionRule correctionRule =
                 new CorrectionRule(
@@ -36,7 +41,6 @@ public final class TopologyConfig {
                         props.phase().descentFpm(),
                         props.phase().cruiseAltFt());
 
-        Topology topology = new Topology();
         topology.addSource(new IngestTimestampExtractor(), SOURCE_RAW, Topics.RAW);
         topology.addProcessor(
                 PROCESSOR,

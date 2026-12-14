@@ -1,6 +1,18 @@
 spring:
   application:
     name: scope1090-processor
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    streams:
+      application-id: track-processor
+      state-dir: ./build/streams-state
+      replication-factor: 1
+      properties:
+        num.stream.threads: 2
+        commit.interval.ms: 1000
+        default.key.serde: org.apache.kafka.common.serialization.Serdes$StringSerde
+        default.value.serde: org.apache.kafka.common.serialization.Serdes$StringSerde
+        default.timestamp.extractor: org.teamerum.processor.topology.IngestTimestampExtractor
 server:
   port: 8082
 
@@ -8,7 +20,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
 
 processor:
   validation:
