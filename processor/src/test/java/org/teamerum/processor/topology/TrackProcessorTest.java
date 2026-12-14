@@ -357,6 +357,25 @@ class TrackProcessorTest {
         assertThat(envelope.detail()).isEqualTo("lat=123.4 lon=127.0");
     }
 
+    @Test
+    void 새_점이_반영되면_tombstone과_SIGNAL_LOST_발행_플래그가_해제된다() {
+        send(base().build());
+        KeyValueStore<String, byte[]> store =
+                driver.getKeyValueStore(TopologyConfig.STORE_TRACK_CTX);
+        TrackContext flagged =
+                TrackContextCodec.deserialize(store.get("abc123")).toBuilder()
+                        .signalLostEmitted(true)
+                        .tombstoneEmitted(true)
+                        .build();
+        store.put("abc123", TrackContextCodec.serialize(flagged));
+
+        send(base().tsEventMs(EVENT_MS + 1000).tsIngestMs(INGEST_MS + 1000).build());
+
+        TrackContext ctx = TrackContextCodec.deserialize(store.get("abc123"));
+        assertThat(ctx.signalLostEmitted()).isFalse();
+        assertThat(ctx.tombstoneEmitted()).isFalse();
+    }
+
     // ---- 지표 ----
 
     @Test

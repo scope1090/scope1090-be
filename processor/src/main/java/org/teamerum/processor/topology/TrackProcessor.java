@@ -91,6 +91,8 @@ public final class TrackProcessor implements Processor<String, String, String, S
                         .lastLon(report.lon())
                         .lastOnGround(corrected.report().onGround())
                         .lastSeenStreamMs(context.currentStreamTimeMs())
+                        .signalLostEmitted(false)
+                        .tombstoneEmitted(false)
                         .build();
         store.put(key, TrackContextCodec.serialize(updated));
 
