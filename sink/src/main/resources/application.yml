@@ -1,6 +1,10 @@
 spring:
   application:
     name: scope1090-sink
+  datasource:
+    url: ${sink.mysql.url}
+    username: ${sink.mysql.username}
+    password: ${sink.mysql.password}
   data:
     redis:
       host: ${sink.redis.host}
@@ -32,6 +36,10 @@ sink:
   redis:
     host: localhost
     port: 6379
+  mysql:
+    url: jdbc:mysql://localhost:3306/scope1090_data?rewriteBatchedStatements=true&connectionTimeZone=UTC
+    username: root
+    password: ${MYSQL_ROOT_PASSWORD:}
 
 management:
   endpoints:
