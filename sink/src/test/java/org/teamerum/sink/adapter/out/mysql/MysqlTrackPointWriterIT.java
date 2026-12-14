@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -138,6 +139,17 @@ class MysqlTrackPointWriterIT {
     }
 
     @Test
+    void writesBatchWithFewInsertStatements() {
+        List<AircraftState> batch = IntStream.range(0, 5000).mapToObj(i -> state(TS + i)).toList();
+        long before = insertStatements();
+
+        writer.write(batch);
+
+        assertThat(insertStatements() - before).isLessThan(10);
+        assertThat(count()).isEqualTo(5000);
+    }
+
+    @Test
     void ignoresEmptyBatch() {
         writer.write(List.of());
 
@@ -161,6 +173,11 @@ class MysqlTrackPointWriterIT {
     private static AircraftState stateWithCallsign(String callsign) {
         return AircraftState.of(
                 report(TS).callsign(callsign).build(), TS, Phase.UNKNOWN, List.of());
+    }
+
+    private static long insertStatements() {
+        return jdbc.queryForObject(
+                "SHOW GLOBAL STATUS LIKE 'Com_insert'", (rs, rowNum) -> rs.getLong("Value"));
     }
 
     private static Map<String, Object> row() {
