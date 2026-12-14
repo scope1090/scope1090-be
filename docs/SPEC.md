@@ -26,6 +26,7 @@
 | 2.2 | 2026-12-14 | 편명·등록번호 유지와 sink-redis 교체 방식(D19). 6.2, 9.3, 9.4.1, 12장 반영 |
 | 2.3 | 2026-12-14 | 리플레이를 collector 밖의 가짜 소스 서버로 변경(D20). 3, 6.1, 8, 9.2, 10, 12, 13장 반영 |
 | 2.4 | 2026-12-14 | tombstone 주기 작업을 P1로 이동, tombstone 1회 발행과 헤더 규칙(D21). 8, 9.3, 11, 13장 반영 |
+| 2.5 | 2026-12-14 | `on_ground` 추정은 조건을 만족할 때만 true로 하고 그 외에는 비워 둠, phase에서 값이 없을 때의 처리(이슈 33). 9.3.3, 9.3.5 반영 |
 
 ---
 
@@ -538,7 +539,7 @@ r = 입력 AircraftReport
 5. 플래그/보정:
    - alt_baro_ft 가 [alt-min, alt-max] 밖 → alt_baro_ft 제거 + ALT_SUSPECT
    - gs_kt > speed-max-kt → gs_kt 제거 + SPEED_SUSPECT
-   - on_ground 미제공: alt_baro_ft <= 100 이고 gs_kt < 40 이면 true로 추정 + ON_GROUND_INFERRED (그 외 false 추정)
+   - on_ground 미제공: alt_baro_ft <= 100 이고 gs_kt < 40 이면 true로 추정 + ON_GROUND_INFERRED (고도나 속도가 없거나 조건 밖이면 추정하지 않고 비워 둠. false로 단정하지 않음)
 5-1. 식별 정보 유지(D19):
    - r.callsign 이 있으면 lastCallsign, lastCallsignTsMs(= r.ts_event_ms) 갱신
    - 없고 lastCallsign 이 있고 r.ts_event_ms - lastCallsignTsMs <= ctx.callsign-carry-ms 이면 lastCallsign 으로 채움 (시각은 갱신 안 함)
@@ -567,6 +568,10 @@ r = 입력 AircraftReport
 
 `on_ground` → `GROUND`; 아니면 `vrate_fpm > 500` → `CLIMB`; `< -500` → `DESCENT`; 아니면 `alt_baro_ft >= 18000` → `CRUISE`; 그
 외 `LEVEL`; 필요한 값이 없으면 `UNKNOWN`.
+
+- `on_ground`가 비어 있으면(`null`) 지상으로 보지 않고 아래 순서를 따른다.
+- 수직속도가 없으면 `UNKNOWN`이다. 수직속도가 ±500 안인데 `alt_baro_ft`가 없어도 `UNKNOWN`이다.
+- 수직속도가 500을 넘거나 -500 미만이면 `alt_baro_ft`가 없어도 `CLIMB`/`DESCENT`이다.
 
 #### 9.3.6 이륙/착륙 이벤트
 
