@@ -1,7 +1,10 @@
 package org.teamerum.processor;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 import org.teamerum.common.model.DlqReason;
 
@@ -10,6 +13,8 @@ public class TrackProcessorMetrics {
 
     private final MeterRegistry registry;
     private final Counter recordsIn;
+    private final Counter tombstones;
+    private final Map<String, Long> storeSizes = new ConcurrentHashMap<>();
 
     public TrackProcessorMetrics(MeterRegistry registry) {
         this.registry = registry;
@@ -21,6 +26,16 @@ public class TrackProcessorMetrics {
         for (DlqReason reason : DlqReason.values()) {
             droppedCounter(reason);
         }
+        this.tombstones =
+                Counter.builder("processor.tombstones")
+                        .description("aircraft.state로 보낸 tombstone 수")
+                        .register(registry);
+        Gauge.builder(
+                        "processor.store.size",
+                        storeSizes,
+                        sizes -> sizes.values().stream().mapToLong(Long::longValue).sum())
+                .description("track-ctx에 남은 키 수(태스크별 값의 합)")
+                .register(registry);
     }
 
     public void recordIn() {
@@ -36,5 +51,17 @@ public class TrackProcessorMetrics {
                 .description("dlq로 보낸 레코드 수")
                 .tag("reason", reason.name())
                 .register(registry);
+    }
+
+    public void recordTombstone() {
+        tombstones.increment();
+    }
+
+    public void updateStoreSize(String taskId, long size) {
+        storeSizes.put(taskId, size);
+    }
+
+    public void removeStoreSize(String taskId) {
+        storeSizes.remove(taskId);
     }
 }

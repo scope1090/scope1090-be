@@ -406,7 +406,7 @@ class TrackProcessorTest {
         assertThat(dropped(DlqReason.NULL_ISLAND)).isZero();
     }
 
-    // --
+    // ---- 주기작업 ----
     @Test
     void 다른_키가_10분_뒤에_들어오면_앞선_키의_tombstone이_state에만_나간다() {
         send(at("aaaaaa", INGEST_MS));
@@ -522,5 +522,19 @@ class TrackProcessorTest {
 
         assertThat(tombstonesOf("aaaaaa")).hasSize(1);
         assertThat(ctxStore().get("zzzzzz")).isNotNull();
+    }
+
+    @Test
+    void tombstone을_내면_지표가_늘고_store_크기는_남은_키_수가_된다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+
+        assertThat(registry.get("processor.tombstones").counter().count()).isEqualTo(1.0);
+        assertThat(registry.get("processor.store.size").gauge().value()).isEqualTo(2.0);
+
+        send(at("cccccc", INGEST_MS + 30 * MIN_MS));
+
+        assertThat(registry.get("processor.tombstones").counter().count()).isEqualTo(2.0);
+        assertThat(registry.get("processor.store.size").gauge().value()).isEqualTo(2.0);
     }
 }

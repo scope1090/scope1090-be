@@ -46,6 +46,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
 
     private final CtxLifecycle lifecycle;
     private final Duration punctuateInterval;
+    private String taskId;
 
     public TrackProcessor(
             ReportValidator validator,
@@ -66,6 +67,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
     public void init(ProcessorContext<String, String> context) {
         this.context = context;
         this.store = context.getStateStore(TopologyConfig.STORE_TRACK_CTX);
+        this.taskId = context.taskId().toString();
         context.schedule(punctuateInterval, PunctuationType.STREAM_TIME, this::sweep);
     }
 
@@ -119,6 +121,13 @@ public final class TrackProcessor implements Processor<String, String, String, S
                         List.copyOf(corrected.flags()));
         forward(record, key, state.withLate(false), TopologyConfig.SINK_CLEAN);
         forward(record, key, state, TopologyConfig.SINK_STATE);
+    }
+
+    @Override
+    public void close() {
+        if (taskId != null) {
+            metrics.removeStoreSize(taskId);
+        }
     }
 
     private AircraftReport parse(Record<String, String> record) {
@@ -179,9 +188,11 @@ public final class TrackProcessor implements Processor<String, String, String, S
     private void sweep(long streamTimeMs) {
         // 순회 중에는 수정하지 않고 대상만 모은 뒤 처리
         List<SweepTarget> targets = new ArrayList<>();
+        int total = 0;
         try (KeyValueIterator<String, byte[]> entries = store.all()) {
             while (entries.hasNext()) {
                 KeyValue<String, byte[]> entry = entries.next();
+                total++;
                 TrackContext ctx;
                 try {
                     ctx = TrackContextCodec.deserialize(entry.value);
@@ -194,9 +205,15 @@ public final class TrackProcessor implements Processor<String, String, String, S
                 }
             }
         }
+        int deleted = 0;
         for (SweepTarget target : targets) {
             apply(target, streamTimeMs);
+            if (target.action() == CtxLifecycle.Action.DELETE
+                    || target.action() == CtxLifecycle.Action.TOMBSTONE_AND_DELETE) {
+                deleted++;
+            }
         }
+        metrics.updateStoreSize(taskId, total - deleted);
     }
 
     private void apply(SweepTarget target, long streamTimeMs) {
@@ -222,6 +239,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
         context.forward(
                 new Record<String, String>(key, null, streamTimeMs, headers),
                 TopologyConfig.SINK_STATE);
+        metrics.recordTombstone();
     }
 
     private static TrackContext markTombstoned(TrackContext ctx) {

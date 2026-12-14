@@ -70,4 +70,31 @@ class TrackProcessorMetricsTest {
                                 .count())
                 .isEqualTo(1.0);
     }
+
+    @Test
+    void 시작하면_tombstone_수와_store_크기가_0으로_등록된다() {
+        assertThat(registry.get("processor.tombstones").counter().count()).isZero();
+        assertThat(registry.get("processor.store.size").gauge().value()).isZero();
+    }
+
+    @Test
+    void tombstone_발행을_센다() {
+        metrics.recordTombstone();
+        metrics.recordTombstone();
+
+        assertThat(registry.get("processor.tombstones").counter().count()).isEqualTo(2.0);
+    }
+
+    @Test
+    void store_크기는_태스크별_값의_합이고_태스크가_닫히면_빠진다() {
+        metrics.updateStoreSize("0_0", 3);
+        metrics.updateStoreSize("0_1", 5);
+        assertThat(registry.get("processor.store.size").gauge().value()).isEqualTo(8.0);
+
+        metrics.updateStoreSize("0_0", 1);
+        assertThat(registry.get("processor.store.size").gauge().value()).isEqualTo(6.0);
+
+        metrics.removeStoreSize("0_1");
+        assertThat(registry.get("processor.store.size").gauge().value()).isEqualTo(1.0);
+    }
 }
