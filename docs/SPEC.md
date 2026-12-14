@@ -27,6 +27,7 @@
 | 2.3 | 2026-12-14 | 리플레이를 collector 밖의 가짜 소스 서버로 변경(D20). 3, 6.1, 8, 9.2, 10, 12, 13장 반영 |
 | 2.4 | 2026-12-14 | tombstone 주기 작업을 P1로 이동, tombstone 1회 발행과 헤더 규칙(D21). 8, 9.3, 11, 13장 반영 |
 | 2.5 | 2026-12-14 | `on_ground` 추정은 조건을 만족할 때만 true로 하고 그 외에는 비워 둠, phase에서 값이 없을 때의 처리(D22). 9.3.3, 9.3.5 반영 |
+| 2.6 | 2026-12-14 | sink-redis의 처리 불가 메시지·재시도 규칙과 GEO 생략 조건(D23). 9.4.1, 9.4.4 반영 |
 
 ---
 
@@ -635,7 +636,7 @@ Redis 키:
 | 키 | 타입 | 내용 |
 |---|---|---|
 | `ac:{icao24}` | Hash | AircraftState의 모든 필드를 문자열로(`flags`는 쉼표 구분) |
-| `geo:aircraft` | GEO(ZSET) | 멤버=icao24 (|lat|>85 이면 GEO 추가 생략) |
+| `geo:aircraft` | GEO(ZSET) | 멤버=icao24 (|lat|>85 또는 |lon|>180 이면 GEO 추가 생략) |
 | `seen:aircraft` | ZSET | 멤버=icao24, 점수=`ts_event_ms` |
 
 - 업서트는 **Lua 스크립트로 원자 처리**: 저장된 `ts_event_ms`보다 **큰 경우에만** 덮어쓴다(과거 값 역전 방지, 멱등).
@@ -658,6 +659,7 @@ return 1
 
 - **tombstone**(값 null) 수신 시 `DEL ac:{icao24}`, `ZREM geo:aircraft`, `ZREM seen:aircraft`.
 - 파이프라이닝/배치 처리 후 오프셋 커밋.
+- 처리할 수 없는 메시지는 로그·메트릭 후 건너뛰고, Redis 쓰기 실패는 성공할 때까지 재시도한다(D23).
 
 #### 9.4.2 sink-mysql
 
@@ -677,7 +679,7 @@ return 1
 
 #### 9.4.4 메트릭
 
-`sink_batch_size{sink}`, `sink_write_latency_seconds{sink}`, `sink_write_errors_total{sink}`, `sink_records_total{sink}`.
+`sink_batch_size{sink}`, `sink_write_latency_seconds{sink}`, `sink_write_errors_total{sink}`, `sink_records_total{sink}`, `sink_records_skipped_total{sink,reason}`(reason: `parse_error`, `no_key`, `key_mismatch`).
 
 ### 9.5 api
 
