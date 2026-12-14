@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionFactoryBean;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.teamerum.common.model.AircraftReport;
@@ -36,15 +40,23 @@ class MysqlTrackPointWriterIT {
     static MysqlTrackPointWriter writer;
 
     @BeforeAll
-    static void connect() {
+    static void connect() throws Exception {
         String url =
                 "jdbc:mysql://"
                         + MYSQL.getHost()
                         + ":"
                         + MYSQL.getMappedPort(3306)
                         + "/scope1090_data?rewriteBatchedStatements=true&connectionTimeZone=UTC";
-        jdbc = new JdbcTemplate(new DriverManagerDataSource(url, "root", MYSQL.getPassword()));
-        writer = new MysqlTrackPointWriter(jdbc);
+        DataSource dataSource = new DriverManagerDataSource(url, "root", MYSQL.getPassword());
+        jdbc = new JdbcTemplate(dataSource);
+        writer = new MysqlTrackPointWriter(mapper(dataSource));
+    }
+
+    private static TrackPointMapper mapper(DataSource dataSource) throws Exception {
+        SqlSessionFactoryBean factory = new SqlSessionFactoryBean();
+        factory.setDataSource(dataSource);
+        factory.setMapperLocations(new ClassPathResource("mapper/TrackPointMapper.xml"));
+        return new SqlSessionTemplate(factory.getObject()).getMapper(TrackPointMapper.class);
     }
 
     @BeforeEach
