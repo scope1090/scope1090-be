@@ -1,5 +1,7 @@
 package org.teamerum.collector.kafka;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.List;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
@@ -15,11 +17,15 @@ import org.teamerum.common.model.Topics;
 public class ReportPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(ReportPublisher.class);
+    private static final String HEADER_EMIT_WALL_MS = "emit_wall_ms";
+    private static final String HEADER_SCHEMA_VERSION = "schema_version";
 
     private final KafkaTemplate<String, String> kafka;
+    private final Clock clock;
 
-    public ReportPublisher(KafkaTemplate<String, String> kafka) {
+    public ReportPublisher(KafkaTemplate<String, String> kafka, Clock clock) {
         this.kafka = kafka;
+        this.clock = clock;
     }
 
     /**
@@ -30,7 +36,12 @@ public class ReportPublisher {
         for (AircraftReport report : reports) {
             try {
                 String value = Json.toJson(report);
-                kafka.send(new ProducerRecord<>(Topics.RAW, report.icao24(), value))
+                ProducerRecord<String, String> record =
+                        new ProducerRecord<>(Topics.RAW, report.icao24(), value);
+                record.headers()
+                        .add(HEADER_EMIT_WALL_MS, utf8(clock.millis()))
+                        .add(HEADER_SCHEMA_VERSION, utf8(AircraftReport.SCHEMA_VERSION));
+                kafka.send(record)
                         .whenComplete((result, error) -> {
                             if (error != null) {
                                 log.warn(
@@ -45,5 +56,9 @@ public class ReportPublisher {
             }
         }
         return requested;
+    }
+
+    private static byte[] utf8(long value) {
+        return Long.toString(value).getBytes(StandardCharsets.UTF_8);
     }
 }

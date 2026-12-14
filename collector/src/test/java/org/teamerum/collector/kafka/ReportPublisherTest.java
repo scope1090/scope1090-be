@@ -9,9 +9,14 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -24,12 +29,28 @@ class ReportPublisherTest {
 
     private KafkaTemplate<String, String> kafka;
     private ReportPublisher publisher;
+    private static final long NOW_MS = 1797164810000L;
 
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
         kafka = mock(KafkaTemplate.class);
-        publisher = new ReportPublisher(kafka);
+        Clock clock = Clock.fixed(Instant.ofEpochMilli(NOW_MS), ZoneOffset.UTC);
+        publisher = new ReportPublisher(kafka, clock);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<ProducerRecord<String, String>> sentRecords(int times) {
+        ArgumentCaptor<ProducerRecord<String, String>> sent =
+                ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(kafka, times(times)).send(sent.capture());
+        return sent.getAllValues();
+    }
+
+    private static String headerValue(ProducerRecord<String, String> record, String name) {
+        Header header = record.headers().lastHeader(name);
+        assertThat(header).as("헤더 %s", name).isNotNull();
+        return new String(header.value(), StandardCharsets.UTF_8);
     }
 
     @Test
@@ -87,6 +108,33 @@ class ReportPublisherTest {
         int requested = publisher.publish(List.of(report("781bf7")));
 
         assertThat(requested).isEqualTo(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 모든_레코드에_emit_wall_ms_헤더를_발행_시점의_벽시계로_붙인다() {
+        when(kafka.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        publisher.publish(List.of(report("aaaaaa"), report("bbbbbb")));
+
+        for (ProducerRecord<String, String> record : sentRecords(2)) {
+            assertThat(headerValue(record, "emit_wall_ms")).isEqualTo(String.valueOf(NOW_MS));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 모든_레코드에_schema_version_헤더를_붙인다() {
+        when(kafka.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        publisher.publish(List.of(report("aaaaaa"), report("bbbbbb")));
+
+        for (ProducerRecord<String, String> record : sentRecords(2)) {
+            assertThat(headerValue(record, "schema_version"))
+                    .isEqualTo(String.valueOf(AircraftReport.SCHEMA_VERSION));
+        }
     }
 
     private static AircraftReport report(String icao24) {
