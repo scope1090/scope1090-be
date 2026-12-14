@@ -51,7 +51,7 @@ adapter(Kafka, REST, WS, MySQL, Redis)  ──▶  port(인터페이스) / domai
 | 패턴 | 어디에 | 비고 |
 |------|--------|------|
 | Ports & Adapters | 저장소/소스 | 위 규칙 |
-| Strategy | `SourceAdapter` 구현체 교체(Adsb/Replay) | 설정으로 선택 |
+| Strategy | `SourceAdapter` 구현체 교체(라이브 소스) | 설정으로 선택. 리플레이는 collector 밖의 가짜 소스 서버가 맡고 어댑터는 그대로 쓴다(D20) |
 | Pipeline / Chain | processor의 검증→분류→이벤트 규칙 단계 | 각 단계는 순수 함수 지향 |
 | Value Object (record) | `Icao24`, `Bbox`, 메시지 record | 불변, 생성 시 검증 |
 | Factory | 설정으로 어댑터/저장소 선택 | Spring `@Bean`으로 충분, 자체 팩토리 불필요 |

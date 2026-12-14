@@ -24,6 +24,7 @@
 | 2.0 | 2026-12-13 | scope1090 명세: 이력 저장 MySQL(D5, D6), 앱 내부 구조(D9), 수집 범위 한국(D13), 항적 조회 24시간·이벤트 enum(D14) |
 | 2.1 | 2026-12-13 | 데이터 소스 확정: 실시간 adsb.fi(예비 adsb.lol), 리플레이 adsb.lol 과거 기록, OpenSky 예약(D17), 수집·충돌 규칙(D18). 9.2, 6.1, 10, 12, 13, 17장 반영 |
 | 2.2 | 2026-12-14 | 편명·등록번호 유지와 sink-redis 교체 방식(D19). 6.2, 9.3, 9.4.1, 12장 반영 |
+| 2.3 | 2026-12-14 | 리플레이를 collector 밖의 가짜 소스 서버로 변경(D20). 3, 6.1, 8, 9.2, 10, 12, 13장 반영 |
 
 ---
 
@@ -83,7 +84,7 @@
 scope1090/
 ├─ build.gradle / settings.gradle / gradle/libs.versions.toml
 ├─ common/        # org.teamerum.common: model/(AircraftReport, AircraftState, AircraftEvent, EventType, DlqEnvelope, Bbox), geo/(GeoUtil, AirportIndex), Units, Json  (Spring 빈 없음)
-├─ collector/     # org.teamerum.collector: source/(SourceAdapter, AdsbAdapter, ReplayRunner), kafka/ReportPublisher, config/   (port 8081)
+├─ collector/     # org.teamerum.collector: source/(SourceAdapter, AdsbAdapter), kafka/ReportPublisher, config/   (port 8081)
 ├─ processor/     # org.teamerum.processor: domain/(Validator, PhaseClassifier, GeofenceRule, EventRule, TrackContext — 순수 Java), topology/(TopologyConfig, TrackProcessor), config/   (port 8082)
 ├─ sink/          # org.teamerum.sink: port/(TrackPointWriter, EventWriter, StateWriter), adapter/in/kafka/*Listener, adapter/out/mysql/(Mysql*Writer, PartitionManager), adapter/out/redis/RedisStateWriter   (port 8083)
 ├─ api/           # org.teamerum.api: port/(TrackPointReader, EventReader, AircraftReader), adapter/in/(rest, ws, kafka), adapter/out/(mysql, redis), live/(LiveIndex, CellIndex), auth/(P6, 레이어드), static/index.html, (P5) agent   (port 8080)
@@ -94,10 +95,12 @@ scope1090/
 │  ├─ grafana/dashboards/*.json
 │  ├─ scripts/create-topics.sh
 │  └─ data/ (airports.csv 등, git 제외)
-├─ tools/         # 정적 데이터 내려받기, 리플레이용 데이터 준비 스크립트
+├─ tools/         # 정적 데이터 내려받기
 ├─ docs/          # SPEC.md(이 문서), decisions.md, CONVENTIONS.md, schema/(DDL, ERD, DB-GUIDE)
 └─ testdata/      # 골든 데이터셋(jsonl)
 ```
+
+리플레이용 가짜 소스 서버와 데이터 준비 스크립트는 별도 저장소(이름 미정)에 둔다(D20, 9.2.3).
 
 - 프로젝트명 **scope1090**, 기본 패키지 `org.teamerum.<module>` (D8). 앱 내부 구조는 포트-어댑터 라이트(D9): `domain`은 Spring/Kafka/JDBC를
   import하지 않고, 어댑터가 도메인/포트를 호출한다. 로그인(P6)만 레이어드, DDD는 쓰지 않는다. 상세 규칙은 CONVENTIONS.md.
@@ -194,7 +197,7 @@ collector가 정규화해 발행하는 원본 위치 보고.
 | on_ground      | boolean |    | 모르면 생략                                    |
 | squawk         | string  |    | 4자리                                       |
 | ts_event_ms    | long    | O  | 위치가 **측정된** 시각(소스 시각)                     |
-| ts_ingest_ms   | long    | O  | collector 시계. 라이브=벽시계, 리플레이=시뮬레이션 시계(8.1) |
+| ts_ingest_ms   | long    | O  | collector가 정한 수집 시각. 라이브=응답 수신 시점 벽시계, 리플레이(`source=replay`)=응답의 `now`(시뮬레이션 시계, 8.1, 9.2.3) |
 | source | string | O | `adsb_fi` / `adsb_lol` / `replay` (`opensky`는 예약) |
 | sig_type | string | | 신호 종류(`adsb_icao`, `adsb_icao_nt`, `mlat` 등). 소스가 주면. `track_points.sig_type`에 저장(D18, #20) |
 
@@ -364,9 +367,11 @@ default.timestamp.extractor=org.teamerum.processor.topology.IngestTimestampExtra
 | `ts_ingest_ms`     | collector의 시계 | 벽시계  | **시뮬레이션 시계** = 스냅샷 `now` |
 | `emit_wall_ms`(헤더) | 실제 발행 시 벽시계   | 벽시계  | 벽시계                      |
 
+리플레이의 `now`는 collector 밖의 가짜 소스 서버가 응답에 담아 내려 준다(9.2.3).
+
 ### 8.2 규칙
 
-- 리플레이는 `ts_event_ms`를 **스케일링/보정하지 않는다**. 배속은 **전송 간격**만 줄인다. (시각을 압축하면 겉보기 속도가 배속만큼 커져 "순간이동" 검증이 오작동한다.)
+- 리플레이는 `ts_event_ms`를 **스케일링/보정하지 않는다**. 배속은 가짜 소스 서버가 폴링 사이에 `now`를 진행시키는 크기(`poll-interval-ms × 배속`)로 정하고, 각 점의 `ts_event_ms`는 원본 그대로다. (시각을 압축하면 겉보기 속도가 배속만큼 커져 "순간이동" 검증이 오작동한다.)
 - processor는 벽시계를 쓰지 않는다. 오래된 항공기 정리 등은 **STREAM_TIME 펑추에이터**로 한다.
 - API의 `stream_now_ms` = 상태 토픽에서 본 **최대 `ts_ingest_ms`**. 신선도(`age_sec`, `stale`)는 이 값 기준으로 계산한다(라이브/리플레이 공통).
 - **종단 지연** = 클라이언트(또는 api 송신) 시점 벽시계 − `emit_wall_ms`. 헤더는 processor가 출력 레코드에 그대로 **전파**한다(상태 레코드는 입력 레코드의 헤더 값을 복사).
@@ -392,11 +397,10 @@ default.timestamp.extractor=org.teamerum.processor.topology.IngestTimestampExtra
 **책임**: 외부 소스에서 위치를 읽어 AircraftReport로 정규화하고 `aircraft.raw`에 발행한다.
 
 ```
-interface SourceAdapter { List<AircraftReport> poll() ; }   // 라이브 소스
-ReplayRunner                                                 // 리플레이 소스
+interface SourceAdapter { List<AircraftReport> poll() ; }   // 소스 어댑터
 ```
 
-설정 `collector.mode = adsb_fi | adsb_lol | replay` (하나만 활성. `opensky`는 예약이며 어댑터를 아직 만들지 않는다, D17).
+설정 `collector.source = adsb_fi | adsb_lol | replay`(발행하는 `source` 값. 하나만 활성. `opensky`는 예약이며 어댑터를 아직 만들지 않는다, D17). `replay`이면 어댑터는 그대로 두고 `collector.adsb.base-url`을 가짜 소스 서버로 바꾼다(9.2.3, D20).
 
 #### 9.2.1 adsb.fi 어댑터 (기본 라이브 소스)
 - 호출: `GET https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}` (`dist` 최대 250). 인증 없음, 요청 본문 없음. 공개 API는 **초당 1회** 제한이고 개인·비상업 사용만 허용하며 출처 표기와 링크가 필수다. 폐기 예정인 v2는 응답 키가 달라 쓰지 않는다.
@@ -419,7 +423,7 @@ ReplayRunner                                                 // 리플레이 소
 | `r` | registration |
 | `type` | sig_type |
 
-- `ts_ingest_ms` = 응답 수신 시점 벽시계, `source` = `adsb_fi`.
+- `ts_ingest_ms` = 응답 수신 시점 벽시계(`source=replay`이면 응답의 `now`, 9.2.3), `source` = `collector.source` 값(기본 `adsb_fi`).
 - 호출 주기: `collector.adsb.poll-interval-ms=5000`. 원 0 → 원 1 순서로 호출하고 두 호출 사이에 `call-gap-ms`(1200)만큼 쉰다(소스 제한 초당 1회). 한 주기가 주기보다 오래 걸리면 호출 간격만 쉬고 다음 주기를 시작한다(주기가 겹치지 않는다).
 - **한쪽 원만 실패**(타임아웃, 5xx, 해석 실패)하면 성공한 원의 결과만 발행하고 실패를 `collector_poll_errors_total`로 센다. 두 원이 모두 실패하면 그 주기는 발행하지 않는다. 실패한 원은 다음 주기에 다시 호출한다.
 - **429**: 남은 원은 호출하지 않고(제한은 IP 기준) `Retry-After`(초)만큼 쉰다. 헤더가 없거나 읽을 수 없으면 `rate-limit-backoff-ms`(10000), 최대 `rate-limit-max-ms`(60000)로 제한한다. 연속 429에 대한 지수 백오프는 P1에서는 두지 않는다. 429를 반복하면 IP가 제한될 수 있으므로 반복되면 백오프를 추가한다.
@@ -430,10 +434,14 @@ ReplayRunner                                                 // 리플레이 소
 - 공식 문서 기준 하루 500회 한도이고(저장소 README는 "제한 없음"으로 서로 다르다), 초과 시 429 + `Retry-After`. 평시 상시 폴링은 하지 않고 adsb.fi 장애 시 전환용으로 둔다.
 
 #### 9.2.3 리플레이 (과거 데이터 재생)
-CLI/설정: `collector.mode=replay`, `collector.replay.input=<파일 또는 디렉터리 글롭>`, `collector.replay.format=report_jsonl`, `collector.replay.speed=1|10|100|0`(0 = 대기 없이 최대 속도), `collector.replay.bbox=` (선택, 영역 필터), `collector.replay.loop=false`.
+collector 밖의 **가짜 소스 서버**(별도 저장소, Python)가 adsb.fi와 같은 응답(`{"ac":[...],"now":ms,"total":N}`)을 돌려준다. collector는 코드 경로를 바꾸지 않고 `collector.source=replay`, `collector.adsb.base-url=<서버 주소>`만 설정한다(D20). 어댑터, 파서, 병합, 429·타임아웃 처리를 라이브와 같은 경로로 통과한다.
+
+- 서버는 요청의 `lat`/`lon`/`dist`로 원 안의 항공기만 돌려준다(원 두 개 호출을 그대로 받는다).
+- 서버는 설정으로 지연, 429(`Retry-After`), 5xx를 낼 수 있다(소스 장애 재현).
+- 평소 확인은 실제 데이터로 하고, 부하가 필요하면 서버가 합성 항공기를 추가한다. 응답 하나에 항공기당 점이 하나뿐이고 `call-gap-ms`가 1000 이상이므로 초당 수만 건에는 못 미칠 수 있다. 최대 속도 측정용 Kafka 직접 발행 도구를 둘지는 P4에서 정한다.
 
 - **원본 데이터**: adsb.lol 과거 기록(GitHub `globe_history_<연도>` releases, 하루·서버별 1릴리스, 하루 약 3.8GB가 `.tar.aa`, `.tar.ab` 두 조각, ODbL 1.0). 합쳐서 풀면 `traces/xx/trace_full_<hex>.json`(gzip JSON, 항공기 한 대의 하루 항적). 파일 이름과 크기는 릴리스에서 확인한다.
-- **준비 스크립트** `tools/replay/`(Python): 릴리스를 받아 풀고, 한국 박스로 거르고, 아래 규칙으로 변환해 **시간순 정렬된 `AircraftReport` JSONL**(`format=report_jsonl`)로 쓴다. 한국 구간은 하루 약 102만 점이다.
+- **준비 스크립트** 별도 저장소의 스크립트(Python): 릴리스를 받아 풀고, 한국 박스로 거르고, 아래 규칙으로 변환해 **시간순 정렬된 `AircraftReport` JSONL**(`format=report_jsonl`)로 쓴다. 한국 구간은 하루 약 102만 점이다.
 - trace 점 → AircraftReport (점은 14칸 배열):
 
 | 원본 | → AircraftReport |
@@ -449,17 +457,23 @@ CLI/설정: `collector.mode=replay`, `collector.replay.input=<파일 또는 디�
 | 9번 | sig_type |
 
   플래그: 1=오래된 위치, 2=새 구간 시작, 4=수직속도가 기하, 8=고도가 기하.
-- 재생: JSONL을 시간순으로 읽어 발행한다. `ts_ingest_ms = ts_event_ms`(시뮬레이션 시계). 레코드 사이 `sleep = (다음 ts_ingest_ms − 현재 ts_ingest_ms) / speed`(speed=0이면 sleep 없음).
-- 스트리밍으로 읽는다(파일 전체를 메모리에 올리지 않는다). 레코드 단위로 비동기 발행한다.
-- **오염 주입(Chaos) 옵션**(검증용, 기본 0):
-  - `--dup-rate=0.02` : 해당 비율만큼 같은 레코드를 한 번 더 발행
-  - `--late-rate=0.01 --late-sec=30` : 해당 비율을 지정 초만큼 **늦게**(시뮬레이션 시계 기준) 발행
-  - `--glitch-rate=0.001` : `(0,0)`, 위도 범위 초과, 잘못된 icao24, 순간이동 좌표를 섞어 발행
-  - 주입 건수를 메트릭 `collector_injected_total{kind}`로 노출한다(검증 시 기대값 산출에 사용).
-- 라이브 소스와 **동시에** 실행하지 않는다(상태를 오염시킴). 모드는 하나만 켠다.
+- 재생: 서버가 JSONL을 읽어 시뮬레이션 시각 `T`를 `T = 시작 시각 + 실제 경과 시간 × 배속`으로 계산한다(요청 횟수와 무관하고 collector의 주기 설정과 429 대기를 그대로 반영한다). 응답의 `now = T`, 각 항공기는 `ts ≤ T`인 가장 최근 점이며 `seen_pos = (T − ts)/1000`이다. `source=replay`이면 collector는 `ts_ingest_ms`를 응답의 `now`로 정하므로 `ts_event_ms ≤ ts_ingest_ms`가 항상 성립한다. 같은 점이 연속 응답에 나오는 것은 라이브와 같다(9.2.1).
+- 응답에서 `seen_pos`가 상한(`--max-seen-pos-sec`, 기본 60, D18 실측 최대 약 60초)을 넘는 항공기는 제외한다(항적이 끝난 항공기가 계속 응답에 남지 않게 한다).
+- **배속 제한**: 폴링 사이 시뮬레이션 간격은 `주기 × 배속`이다. 이 값이 `stale.signal-lost-ms`(300초)를 넘으면 정상 항공기가 `SIGNAL_LOST`로 보이므로 `주기 × 배속`이 300초 미만이 되도록 `collector.adsb.poll-interval-ms`를 줄인다. 한 주기는 원 두 개와 `call-gap-ms` 때문에 약 2.5초 아래로 내릴 수 없어 100배속은 경계에 있다. 이 경우 원을 하나만 쓰는 설정으로 측정한다.
+- 서버는 JSONL을 스트리밍으로 읽는다(파일 전체를 메모리에 올리지 않는다).
+- **오염 주입(Chaos) 옵션**(검증용, 기본 0, 서버 옵션):
+  - `--dup-rate=0.02` : 해당 비율만큼 **다음 주기에** 직전에 보낸 점을 다시 응답에 담는다 → `processor_duplicates_total`
+  - `--late-rate=0.01 --late-sec=30` : 해당 비율을 더 새 점을 보낸 **다음 주기에** 지정 초만큼 늦은 점으로 담는다 → `processor_late_total{outcome}`
+  - `--glitch-rate=0.001` : 아래 종류를 섞어 담는다.
+    - `(0,0)`, 위도 범위 초과 → collector에서 `out_of_bbox`로 폐기되므로 `collector_dropped_total` 증가분으로 비교
+    - 잘못된 icao24 → collector에서 `invalid_icao24`로 폐기되므로 `collector_dropped_total` 증가분으로 비교
+    - bbox 안 순간이동 좌표 → processor `IMPLIED_SPEED_TOO_HIGH`, `processor_dropped_total` 증가분으로 비교
+  - collector는 한 주기에서 `icao24`당 `ts_event_ms`가 가장 큰 1건만 남기므로(`ReportMerger`), 같은 응답이나 같은 주기에 담은 중복·늦은 점은 processor까지 가지 않는다. 그래서 위처럼 주기를 나누어 담는다.
+  - 주입 건수는 서버가 **응답에 실제로 담아 보낸 것만** 세어 지표 `replay_injected_total{kind}`로 노출한다. 같은 점을 다시 폴링하면 자연 중복도 생기므로, 검증은 주입 없는 기준 실행 대비 증가분으로 비교한다.
+- 라이브 소스와 **동시에** 실행하지 않는다(상태를 오염시킴). 소스는 하나만 켠다.
 
 #### 9.2.4 메트릭
-`collector_reports_emitted_total{source}`(발행 요청 건수), `collector_dropped_total{reason}`(제외 건수, reason은 `out_of_bbox` `no_position` `invalid_icao24` `non_icao_address`), `collector_poll_errors_total{source}`(실패한 원의 수), `collector_rate_limited_total{source}`(429 횟수), `collector_poll_duration_seconds`(한 주기 시간), `collector_injected_total{kind}`.
+`collector_reports_emitted_total{source}`(발행 요청 건수), `collector_dropped_total{reason}`(제외 건수, reason은 `out_of_bbox` `no_position` `invalid_icao24` `non_icao_address`), `collector_poll_errors_total{source}`(실패한 원의 수), `collector_rate_limited_total{source}`(429 횟수), `collector_poll_duration_seconds`(한 주기 시간). 오염 주입 건수는 collector가 아니라 가짜 소스 서버가 `replay_injected_total{kind}`로 노출한다(9.2.3).
 
 #### 9.2.5 OpenSky 어댑터 (예약, 어댑터는 아직 만들지 않는다 — D17)
 `SourceAdapter` 포트만 있고 구현체는 없다. 출처 충돌 시험(검증 시나리오)이나 P4 이후 필요할 때 추가한다. 추가 시 참고할 사항(공식 문서 기준, 직접 호출로 검증하지 않음):
@@ -877,7 +891,7 @@ return 1
 spring.kafka.bootstrap-servers: localhost:29092
 # collector (8081) — 실시간 수집은 한국 항공영역만(D13)
 collector:
-  mode: adsb_fi            # adsb_fi | adsb_lol | replay  (opensky는 예약)
+  source: adsb_fi          # adsb_fi | adsb_lol | replay  (opensky는 예약). replay이면 adsb.base-url을 가짜 소스 서버로
   polling: { enabled: true }   # 시험에서는 false
   bbox: { min-lat: 33, min-lon: 124, max-lat: 39, max-lon: 132 }
   adsb:
@@ -889,7 +903,6 @@ collector:
     connect-timeout-ms: 3000
     read-timeout-ms: 5000
     circles: [{lat: 36.0, lon: 125.0, nm: 250}, {lat: 36.0, lon: 130.0, nm: 250}]
-  replay: {input: ./testdata/replay, format: report_jsonl, speed: 10, loop: false}
 # processor (8082): 9.3.9 표 참조
 # sink (8083)
 sink:
@@ -922,8 +935,8 @@ api:
 | 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 ⑨값이 없는 신호(편명 미수신·유지·만료·새 값·late 점) |
 | 통합        | collector→Kafka→processor→sink→Redis/MySQL             | Testcontainers. 골든 입력을 넣고 결과 행/키 수와 값 검증                                                                                                                                   |
 | 멱등        | 같은 입력 2회 처리                                            | Redis 값 불변, MySQL 행 수 불변(UNIQUE 키)                                                                                                                                         |
-| E2E(리플레이) | 오염 주입 리플레이                                             | 주입 건수(`collector_injected_total`)와 DLQ/중복 카운트가 일치하는지 검증                                                                                                                    |
-| 부하        | speed 1→10→100→0                                       | 처리량, lag, 지연, CPU/메모리 기록(P4)                                                                                                                                               |
+| E2E(리플레이) | 오염 주입 리플레이 | 서버가 응답에 담은 종류별 주입 건수(`replay_injected_total{kind}`)와, 주입 없는 기준 실행 대비 증가분이 일치하는지 검증: 중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`(범위·icao24)와 `processor_dropped_total`(순간이동) |
+| 부하        | speed 1→10→100                                       | 처리량, lag, 지연, CPU/메모리 기록(P4)                                                                                                                                               |
 | 장애        | 앱/브로커 강제 종료                                            | lag 회복 시간, 중복/유실 여부                                                                                                                                                        |
 
 골든 데이터셋은 `testdata/`에 작은 jsonl(수백 줄)로 두고, 기대 결과도 함께 커밋한다.
@@ -951,7 +964,7 @@ api:
 
 ### P2. 이력과 리플레이 (약 1~2주)
 
-- 리플레이 러너(`report_jsonl`, 배속), 리플레이용 데이터 준비 스크립트(`tools/replay`: adsb.lol 릴리스 → 한국 박스 필터 → JSONL)
+- 리플레이용 가짜 소스 서버와 데이터 준비 스크립트(별도 저장소, Python): adsb.lol 릴리스 → 한국 박스 필터 → JSONL → adsb.fi 형식 응답. collector는 `collector.source` 설정과 `source=replay`일 때 `ts_ingest_ms`를 응답의 `now`로 정하는 작은 변경
 - sink-mysql(`track_points`, PartitionManager), api의 REST 3(항적, 24h 상한)·4(검색)
 - **DoD**: 항공기 클릭 시 과거 항적 표시. 리플레이로 같은 화면 재현. 같은 입력 2회 투입해도 `track_points` 행 수 불변. 파티션 자동 추가/삭제 동작 확인.
 
@@ -959,13 +972,13 @@ api:
 
 - processor 전체 구현(9.3.3~9.3.8): 중복/순서/순간이동/플래그/phase/이벤트(이륙·착륙 포함)/펑추에이터. 12장 `TopologyTestDriver` 시나리오 전부 통과
 - sink-mysql-events(`flight_events`), api의 REST 5·6, 이벤트/DLQ 확인용 Grafana 패널
-- **DoD**: 오염 주입 리플레이(dup 2%, late 1%, glitch 0.1%)에서 주입 건수와 `processor_duplicates_total`/`processor_dropped_total`이 허용
-  오차 내 일치. 공항별 이륙/착륙 이벤트가 `/airports/{icao}/traffic`에 나온다.
+- **DoD**: 오염 주입 리플레이(dup 2%, late 1%, glitch 0.1%)에서 주입 없는 기준 실행 대비 증가분이 종류별 주입 건수와 허용 오차 내 일치(중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`/`processor_dropped_total`).
+  공항별 이륙/착륙 이벤트가 `/airports/{icao}/traffic`에 나온다.
 - `common`의 `AirportIndex`(+단위 테스트), `tools/fetch-static.sh`(OurAirports `airports.csv`): 이벤트 규칙(이륙/착륙, 공항 진입/이탈)에서 사용
 
 ### P4. 규모와 안정성 (약 2주, 둘 다)
 
-- 리플레이 speed 1→10→100→0 측정(처리량, lag, p95 종단 지연, CPU/메모리)
+- 리플레이 speed 1→10→100 측정(처리량, lag, p95 종단 지연, CPU/메모리). 최대 속도 측정을 위한 Kafka 직접 발행 도구를 둘지는 P4 시작 때 정한다.
 - 장애 훈련(processor/sink/브로커 재시작), `exactly_once_v2` 실험, WebSocket 부하 테스트(동시 세션 수천, 다양한 bbox)
 - 병목 개선(파티션/스레드/배치 크기/직렬화) 반영 후 재측정
 - **MySQL 병목 기록**: INSERT 지연, 컨슈머 lag, 이력 조회 지연 측정 결과를 `docs/benchmarks.md`에 남긴다.
