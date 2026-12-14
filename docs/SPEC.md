@@ -601,7 +601,9 @@ store 전체를 순회:
 - `lastSeenStreamMs`가 `signal-lost-ms`(5분) 지났고 비행 중(`on_ground=false`)이며 `signalLostEmitted=false` → `SIGNAL_LOST` 이벤트
   발행, 플래그 설정. 이 이벤트의 `callsign`은 `lastCallsign`이 있고 `lastTsEventMs - lastCallsignTsMs <= ctx.callsign-carry-ms`일 때만 `lastCallsign`을 쓴다(D19).
 - `tombstone-ms`(10분) 지났고 `tombstoneEmitted=false` → `aircraft.state`에 **tombstone**(키=icao24, 값=null) 발행, 플래그 설정. 헤더는 `schema_version`만 붙인다. 발행할 때 `lastCallsign`, `lastCallsignTsMs`, `lastRegistration`을 비운다(D19).
-- `ctx.retention-ms`(30분) 지남 → `store.delete`
+- `ctx.retention-ms`(30분) 지남 → `store.delete`. 이때 `tombstoneEmitted=false`이면(주기 사이에 `tombstone-ms`와 `ctx.retention-ms`를 한꺼번에 넘긴 경우) tombstone을 먼저 발행한 뒤 같은 순회에서 삭제한다.
+- 순회 중에는 store를 수정하지 않는다. 대상을 모은 뒤 순회가 끝나고 처리한다. 읽을 수 없는 ctx는 건너뛰므로 정리되지 않는다.
+- 판정은 `lastSeenStreamMs`와 현재 stream time의 차이가 기준 이상(`>=`)인지로 한다. stream time은 파티션(태스크)별로 진행한다.
 - 규모 가정(최대 약 2만 키)에서 전체 순회는 허용한다.
 - 주의: stream time은 새 레코드가 들어와야 진행한다. 입력이 멈추면 정리도 멈춘다(허용).
 
@@ -629,7 +631,7 @@ store 전체를 순회:
 #### 9.3.10 메트릭
 
 `processor_records_in_total`, `processor_dropped_total{reason}`, `processor_duplicates_total`, `processor_late_total{outcome=clean|too_late}`, `processor_events_total{type}`, `processor_tombstones_total`, `processor_store_size`(
-게이지), 종단 지연 히스토그램 `pipeline_e2e_latency_seconds{stage="processor"}`.
+게이지, 태스크별로 주기 작업 때 순회하며 센 키 수(삭제 후 남은 수)의 합. 다음 주기 작업 전까지는 갱신되지 않는다), 종단 지연 히스토그램 `pipeline_e2e_latency_seconds{stage="processor"}`.
 
 ### 9.4 sink
 
