@@ -11,6 +11,7 @@ import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.teamerum.common.Json;
 import org.teamerum.common.model.AircraftState;
 import org.teamerum.common.model.Phase;
 import org.teamerum.common.model.StateFlag;
@@ -123,6 +124,18 @@ class RedisStateWriterIT {
         assertThat(redis.opsForZSet().score("geo:aircraft", ICAO)).isNull();
         assertThat(hash()).containsEntry("lat", "86.0");
         assertThat(seenScore()).isEqualTo(2_000d);
+    }
+
+    @Test
+    void 경도가_180을_넘으면_위치_목록에서만_뺀다() {
+        AircraftState base = state(1_000, 37.5, "KAL001", 30_000);
+        String json = Json.toJson(base).replace("\"lon\":126.5", "\"lon\":200.0");
+
+        write(Json.fromJson(json, AircraftState.class));
+
+        assertThat(redis.opsForZSet().score("geo:aircraft", ICAO)).isNull();
+        assertThat(hash()).containsEntry("lon", "200.0");
+        assertThat(seenScore()).isEqualTo(1_000d);
     }
 
     @Test
