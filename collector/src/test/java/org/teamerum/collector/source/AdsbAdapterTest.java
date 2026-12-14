@@ -75,9 +75,27 @@ class AdsbAdapterTest {
     void http429에_Retry_After_초가_있으면_그_값을_밀리초로_돌려준다() {
         status = 429;
         body = "";
+        retryAfter = "30";
+
+        assertThat(adapter(5000).fetch(CIRCLE)).isEqualTo(new FetchResult.RateLimited(30000));
+    }
+
+    @Test
+    void http429의_Retry_After가_기본_대기값보다_작으면_기본_대기값을_쓴다() {
+        status = 429;
+        body = "";
         retryAfter = "3";
 
-        assertThat(adapter(5000).fetch(CIRCLE)).isEqualTo(new FetchResult.RateLimited(3000));
+        assertThat(adapter(5000).fetch(CIRCLE)).isEqualTo(new FetchResult.RateLimited(10000));
+    }
+
+    @Test
+    void http429의_Retry_After가_0이면_기본_대기값을_쓴다() {
+        status = 429;
+        body = "";
+        retryAfter = "0";
+
+        assertThat(adapter(5000).fetch(CIRCLE)).isEqualTo(new FetchResult.RateLimited(10000));
     }
 
     @Test
