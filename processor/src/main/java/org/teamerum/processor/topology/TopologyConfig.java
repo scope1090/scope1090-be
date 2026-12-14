@@ -1,5 +1,6 @@
 package org.teamerum.processor.topology;
 
+import java.time.Duration;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.kafka.streams.Topology;
@@ -8,6 +9,7 @@ import org.teamerum.common.model.Topics;
 import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.config.ProcessorProperties;
 import org.teamerum.processor.domain.CorrectionRule;
+import org.teamerum.processor.domain.CtxLifecycle;
 import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.ReportValidator;
 
@@ -40,11 +42,21 @@ public final class TopologyConfig {
                         props.phase().climbFpm(),
                         props.phase().descentFpm(),
                         props.phase().cruiseAltFt());
+        CtxLifecycle lifecycle =
+                new CtxLifecycle(props.stale().tombstoneMs(), props.ctx().retentionMs());
+        Duration punctuateInterval = Duration.ofMillis(props.punctuate().intervalMs());
 
         topology.addSource(new IngestTimestampExtractor(), SOURCE_RAW, Topics.RAW);
         topology.addProcessor(
                 PROCESSOR,
-                () -> new TrackProcessor(validator, correctionRule, phaseClassifier, metrics),
+                () ->
+                        new TrackProcessor(
+                                validator,
+                                correctionRule,
+                                phaseClassifier,
+                                lifecycle,
+                                punctuateInterval,
+                                metrics),
                 SOURCE_RAW);
         topology.addStateStore(
                 Stores.keyValueStoreBuilder(

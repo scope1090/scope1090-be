@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.Properties;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.header.internals.RecordHeaders;
@@ -40,6 +41,7 @@ class TrackProcessorTest {
 
     private static final long EVENT_MS = 1_700_000_000_000L;
     private static final long INGEST_MS = EVENT_MS + 1000;
+    private static final long MIN_MS = 60_000L;
 
     @TempDir Path stateDir;
 
@@ -110,6 +112,20 @@ class TrackProcessorTest {
 
     private double dropped(DlqReason reason) {
         return registry.get("processor.dropped").tag("reason", reason.name()).counter().count();
+    }
+
+    private AircraftReport at(String icao24, long ingestMs) {
+        return base().icao24(icao24).tsEventMs(ingestMs - 1000).tsIngestMs(ingestMs).build();
+    }
+
+    private KeyValueStore<String, byte[]> ctxStore() {
+        return driver.getKeyValueStore(TopologyConfig.STORE_TRACK_CTX);
+    }
+
+    private List<TestRecord<String, String>> tombstonesOf(String icao24) {
+        return state.readRecordsToList().stream()
+                .filter(r -> r.getValue() == null && icao24.equals(r.getKey()))
+                .toList();
     }
 
     // ---- 정상 경로 ----
@@ -388,5 +404,123 @@ class TrackProcessorTest {
         assertThat(dropped(DlqReason.PARSE_ERROR)).isEqualTo(1.0);
         assertThat(dropped(DlqReason.LAT_LON_RANGE)).isEqualTo(1.0);
         assertThat(dropped(DlqReason.NULL_ISLAND)).isZero();
+    }
+
+    // --
+    @Test
+    void 다른_키가_10분_뒤에_들어오면_앞선_키의_tombstone이_state에만_나간다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+        assertThat(clean.readRecordsToList()).noneMatch(r -> r.getValue() == null);
+    }
+
+    @Test
+    void 마지막_수신_후_10분이_안_되면_tombstone이_나가지_않는다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS - 1));
+
+        assertThat(tombstonesOf("aaaaaa")).isEmpty();
+    }
+
+    @Test
+    void tombstone은_같은_키에_한_번만_나간다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+        send(at("bbbbbb", INGEST_MS + 12 * MIN_MS));
+        send(at("bbbbbb", INGEST_MS + 14 * MIN_MS));
+
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+    }
+
+    @Test
+    void tombstone_뒤에_다시_나타났다가_다시_사라지면_한_번_더_나간다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+        send(at("aaaaaa", INGEST_MS + 11 * MIN_MS));
+        send(at("bbbbbb", INGEST_MS + 22 * MIN_MS));
+
+        assertThat(tombstonesOf("aaaaaa")).hasSize(2);
+    }
+
+    @Test
+    void tombstone을_낸_키는_30분이_지나면_추가_발행_없이_ctx만_지워진다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+        assertThat(ctxStore().get("aaaaaa")).isNotNull();
+
+        send(at("cccccc", INGEST_MS + 30 * MIN_MS));
+
+        assertThat(ctxStore().get("aaaaaa")).isNull();
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+    }
+
+    @Test
+    void 삭제_기준을_넘겨서_들어온_경우_tombstone을_내고_ctx를_지운다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 30 * MIN_MS));
+
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+        assertThat(ctxStore().get("aaaaaa")).isNull();
+        assertThat(ctxStore().get("bbbbbb")).isNotNull();
+    }
+
+    @Test
+    void 삭제된_뒤_다시_나타나면_새로_시작한다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 30 * MIN_MS));
+        send(at("aaaaaa", INGEST_MS + 31 * MIN_MS));
+
+        TrackContext ctx = TrackContextCodec.deserialize(ctxStore().get("aaaaaa"));
+        assertThat(ctx.firstSeenMs()).isEqualTo(INGEST_MS + 31 * MIN_MS - 1000);
+        assertThat(ctx.tombstoneEmitted()).isFalse();
+    }
+
+    @Test
+    void tombstone을_낼_때_편명과_등록기호_보관_값을_비운다() {
+        send(at("aaaaaa", INGEST_MS));
+        TrackContext withCallsign =
+                TrackContextCodec.deserialize(ctxStore().get("aaaaaa")).toBuilder()
+                        .lastCallsign("KAL123")
+                        .lastCallsignTsMs(INGEST_MS)
+                        .lastRegistration("HL1234")
+                        .build();
+        ctxStore().put("aaaaaa", TrackContextCodec.serialize(withCallsign));
+
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+
+        TrackContext ctx = TrackContextCodec.deserialize(ctxStore().get("aaaaaa"));
+        assertThat(ctx.tombstoneEmitted()).isTrue();
+        assertThat(ctx.lastCallsign()).isNull();
+        assertThat(ctx.lastCallsignTsMs()).isNull();
+        assertThat(ctx.lastRegistration()).isNull();
+    }
+
+    @Test
+    void tombstone은_schema_version_헤더만_갖고_시각은_스트림_시간이다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+
+        TestRecord<String, String> tombstone = tombstonesOf("aaaaaa").get(0);
+        assertThat(tombstone.getHeaders().toArray()).hasSize(1);
+        assertThat(
+                        new String(
+                                tombstone.getHeaders().lastHeader("schema_version").value(),
+                                StandardCharsets.UTF_8))
+                .isEqualTo("1");
+        assertThat(tombstone.getHeaders().lastHeader("emit_wall_ms")).isNull();
+        assertThat(tombstone.getRecordTime().toEpochMilli()).isEqualTo(INGEST_MS + 10 * MIN_MS);
+    }
+
+    @Test
+    void 읽을_수_없는_ctx는_건너뛰고_나머지는_정리한다() {
+        send(at("aaaaaa", INGEST_MS));
+        ctxStore().put("zzzzzz", "not json".getBytes(StandardCharsets.UTF_8));
+
+        send(at("bbbbbb", INGEST_MS + 10 * MIN_MS));
+
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+        assertThat(ctxStore().get("zzzzzz")).isNotNull();
     }
 }

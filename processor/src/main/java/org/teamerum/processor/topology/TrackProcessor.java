@@ -1,14 +1,20 @@
 package org.teamerum.processor.topology;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.apache.kafka.streams.KeyValue;
+import org.apache.kafka.streams.processor.PunctuationType;
 import org.apache.kafka.streams.processor.api.Processor;
 import org.apache.kafka.streams.processor.api.ProcessorContext;
 import org.apache.kafka.streams.processor.api.Record;
 import org.apache.kafka.streams.processor.api.RecordMetadata;
+import org.apache.kafka.streams.state.KeyValueIterator;
 import org.apache.kafka.streams.state.KeyValueStore;
 import org.teamerum.common.Json;
 import org.teamerum.common.model.AircraftReport;
@@ -20,6 +26,7 @@ import org.teamerum.common.model.Topics;
 import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.domain.CorrectionResult;
 import org.teamerum.processor.domain.CorrectionRule;
+import org.teamerum.processor.domain.CtxLifecycle;
 import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.Rejection;
 import org.teamerum.processor.domain.ReportValidator;
@@ -37,14 +44,21 @@ public final class TrackProcessor implements Processor<String, String, String, S
     private ProcessorContext<String, String> context;
     private KeyValueStore<String, byte[]> store;
 
+    private final CtxLifecycle lifecycle;
+    private final Duration punctuateInterval;
+
     public TrackProcessor(
             ReportValidator validator,
             CorrectionRule correctionRule,
             PhaseClassifier phaseClassifier,
+            CtxLifecycle lifecycle,
+            Duration punctuateInterval,
             TrackProcessorMetrics metrics) {
         this.validator = validator;
         this.correctionRule = correctionRule;
         this.phaseClassifier = phaseClassifier;
+        this.lifecycle = lifecycle;
+        this.punctuateInterval = punctuateInterval;
         this.metrics = metrics;
     }
 
@@ -52,6 +66,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
     public void init(ProcessorContext<String, String> context) {
         this.context = context;
         this.store = context.getStateStore(TopologyConfig.STORE_TRACK_CTX);
+        context.schedule(punctuateInterval, PunctuationType.STREAM_TIME, this::sweep);
     }
 
     @Override
@@ -157,5 +172,64 @@ public final class TrackProcessor implements Processor<String, String, String, S
             }
         }
         return copy;
+    }
+
+    private record SweepTarget(String key, TrackContext ctx, CtxLifecycle.Action action) {}
+
+    private void sweep(long streamTimeMs) {
+        // 순회 중에는 수정하지 않고 대상만 모은 뒤 처리
+        List<SweepTarget> targets = new ArrayList<>();
+        try (KeyValueIterator<String, byte[]> entries = store.all()) {
+            while (entries.hasNext()) {
+                KeyValue<String, byte[]> entry = entries.next();
+                TrackContext ctx;
+                try {
+                    ctx = TrackContextCodec.deserialize(entry.value);
+                } catch (IllegalStateException e) {
+                    continue; // 읽을 수 없는 값은 덮어쓰지 않고 건너뜀
+                }
+                CtxLifecycle.Action action = lifecycle.decide(ctx, streamTimeMs);
+                if (action != CtxLifecycle.Action.KEEP) {
+                    targets.add(new SweepTarget(entry.key, ctx, action));
+                }
+            }
+        }
+        for (SweepTarget target : targets) {
+            apply(target, streamTimeMs);
+        }
+    }
+
+    private void apply(SweepTarget target, long streamTimeMs) {
+        switch (target.action()) {
+            case TOMBSTONE -> {
+                emitTombstone(target.key(), streamTimeMs);
+                store.put(target.key(), TrackContextCodec.serialize(markTombstoned(target.ctx())));
+            }
+            case TOMBSTONE_AND_DELETE -> {
+                emitTombstone(target.key(), streamTimeMs);
+                store.delete(target.key());
+            }
+            case DELETE -> store.delete(target.key());
+            case KEEP -> {}
+        }
+    }
+
+    private void emitTombstone(String key, long streamTimeMs) {
+        RecordHeaders headers = new RecordHeaders();
+        headers.add(
+                "schema_version",
+                String.valueOf(AircraftReport.SCHEMA_VERSION).getBytes(StandardCharsets.UTF_8));
+        context.forward(
+                new Record<String, String>(key, null, streamTimeMs, headers),
+                TopologyConfig.SINK_STATE);
+    }
+
+    private static TrackContext markTombstoned(TrackContext ctx) {
+        return ctx.toBuilder()
+                .tombstoneEmitted(true)
+                .lastCallsign(null)
+                .lastCallsignTsMs(null)
+                .lastRegistration(null)
+                .build();
     }
 }
