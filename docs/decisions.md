@@ -100,3 +100,8 @@
 - **결정**: (1) 리플레이는 별도 저장소(Python)의 가짜 소스 서버가 adsb.fi 응답 형식으로 돌려주고, collector는 `collector.adsb.base-url`만 바꿔 호출한다. (2) `collector.source`(`adsb_fi`/`adsb_lol`/`replay`)를 추가하고, `source=replay`이면 `ts_ingest_ms`를 응답의 `now`에서 가져온다. (3) `ts_event_ms`는 보정하지 않고, 배속은 서버가 `now`를 진행시키는 크기로 정한다. (4) 평소는 실제 데이터, 부하는 합성 데이터를 섞는다. (5) 오염 주입은 서버가 하고 응답에 담은 건수만 센다. 검증은 주입 없는 기준 실행 대비 증가분으로 한다. (6) 새 저장소는 조직에 두고 SPEC 9.2.3의 변환 규칙(편명 이어받기 포함)을 옮긴다. (7) 최대 속도 측정용 Kafka 직접 발행 도구는 P4에서 정한다.
 - **이유**: 리플레이가 collector의 실제 경로(어댑터, 파서, 병합, 429·타임아웃 처리)까지 통과해야 전체 파이프라인을 검증한다. `ts_ingest_ms`를 응답의 `now`로 두면 배속을 쓰면서도 `ts_event_ms ≤ ts_ingest_ms`가 유지되고 SPEC 8.1과 일치한다. 서버가 지연, 429, 5xx를 낼 수 있어 소스 장애도 재현한다.
 - **영향**: collector(`collector.source`, 수집 시각 규칙), docs(SPEC 3·6.1·8·9.2·10·12·13장, CONVENTIONS §2), 새 저장소. `common/model` 변경 없음.
+
+## D21. tombstone 주기 작업은 P1에 넣는다 (2026-12-14)
+- **결정**: (1) tombstone 발행과 ctx 정리(`ctx.retention-ms`) 주기 작업을 P1에 넣고, `SIGNAL_LOST`와 나머지 이벤트는 P3에 둔다. (2) tombstone은 `tombstoneEmitted`로 한 번만 발행하고, 새 점이 반영되면 `signalLostEmitted`와 함께 해제한다. (3) tombstone 헤더는 `schema_version`만 붙이고, api는 종단 지연 측정에서 제외한다.
+- **이유**: 주기 작업이 없으면 사라진 항공기가 P3 전까지 Redis와 `aircraft.state`에 남는다. ctx 정리가 없으면 `track-ctx`가 줄지 않는다. 입력 레코드가 없는 tombstone에 벽시계로 `emit_wall_ms`를 채우면 SPEC 8.2에 어긋난다.
+- **영향**: processor(`TrackContext`, 처리 알고리즘, 주기 작업), sink-redis(tombstone 처리를 P1부터 확인), api(헤더 없는 레코드 처리). `common/model` 필드 변경 없음.

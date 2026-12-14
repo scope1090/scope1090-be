@@ -25,6 +25,7 @@
 | 2.1 | 2026-12-13 | 데이터 소스 확정: 실시간 adsb.fi(예비 adsb.lol), 리플레이 adsb.lol 과거 기록, OpenSky 예약(D17), 수집·충돌 규칙(D18). 9.2, 6.1, 10, 12, 13, 17장 반영 |
 | 2.2 | 2026-12-14 | 편명·등록번호 유지와 sink-redis 교체 방식(D19). 6.2, 9.3, 9.4.1, 12장 반영 |
 | 2.3 | 2026-12-14 | 리플레이를 collector 밖의 가짜 소스 서버로 변경(D20). 3, 6.1, 8, 9.2, 10, 12, 13장 반영 |
+| 2.4 | 2026-12-14 | tombstone 주기 작업을 P1로 이동, tombstone 1회 발행과 헤더 규칙(D21). 8, 9.3, 11, 13장 반영 |
 
 ---
 
@@ -374,7 +375,7 @@ default.timestamp.extractor=org.teamerum.processor.topology.IngestTimestampExtra
 - 리플레이는 `ts_event_ms`를 **스케일링/보정하지 않는다**. 배속은 가짜 소스 서버가 폴링 사이에 `now`를 진행시키는 크기(`poll-interval-ms × 배속`)로 정하고, 각 점의 `ts_event_ms`는 원본 그대로다. (시각을 압축하면 겉보기 속도가 배속만큼 커져 "순간이동" 검증이 오작동한다.)
 - processor는 벽시계를 쓰지 않는다. 오래된 항공기 정리 등은 **STREAM_TIME 펑추에이터**로 한다.
 - API의 `stream_now_ms` = 상태 토픽에서 본 **최대 `ts_ingest_ms`**. 신선도(`age_sec`, `stale`)는 이 값 기준으로 계산한다(라이브/리플레이 공통).
-- **종단 지연** = 클라이언트(또는 api 송신) 시점 벽시계 − `emit_wall_ms`. 헤더는 processor가 출력 레코드에 그대로 **전파**한다(상태 레코드는 입력 레코드의 헤더 값을 복사).
+- **종단 지연** = 클라이언트(또는 api 송신) 시점 벽시계 − `emit_wall_ms`. 헤더는 processor가 출력 레코드에 그대로 **전파**한다(상태 레코드는 입력 레코드의 헤더 값을 복사). 단, tombstone(9.3.8)은 입력 레코드가 없으므로 `schema_version` 헤더만 붙인다.
 
 ---
 
@@ -512,7 +513,7 @@ Source(aircraft.raw)
 | firstSeenMs                                   | 최초 관측                     |
 | teleportStreak, teleportCandidate             | 순간이동 후보 연속 횟수와 후보 점       |
 | inAirportIcao                                 | 현재 공항 구역                  |
-| squawk, rapidDescentActive, signalLostEmitted | 이벤트 중복 방지                 |
+| squawk, rapidDescentActive, signalLostEmitted, tombstoneEmitted | 이벤트·tombstone 중복 방지 |
 | lastCallsign, lastCallsignTsMs                | 마지막으로 실제 받은 편명과 그 `ts_event_ms` (D19) |
 | lastRegistration                              | 마지막으로 받은 등록번호 (D19)      |
 
@@ -545,7 +546,7 @@ r = 입력 AircraftReport
    - 채운 값은 events, clean(late=false), state 에 적용. late 경로와 DLQ·중복은 저장 값을 바꾸지 않고 채우지 않음
 6. 파생: phase (9.3.5)
 7. 이벤트 판정 (9.3.7) → events 발행
-8. ctx 갱신 후 store.put
+8. ctx 갱신(`signalLostEmitted`, `tombstoneEmitted`는 false) 후 store.put
 9. clean(late=false) 발행, state 발행 (같은 내용, 키 icao24)
 ```
 
@@ -589,8 +590,8 @@ r = 입력 AircraftReport
 store 전체를 순회:
 
 - `lastSeenStreamMs`가 `signal-lost-ms`(5분) 지났고 비행 중(`on_ground=false`)이며 `signalLostEmitted=false` → `SIGNAL_LOST` 이벤트
-  발행, 플래그 설정. 이 이벤트의 `callsign`은 `lastTsEventMs - lastCallsignTsMs <= ctx.callsign-carry-ms`일 때만 `lastCallsign`을 쓴다(D19).
-- `tombstone-ms`(10분) 지남 → `aircraft.state`에 **tombstone**(키=icao24, 값=null) 발행. 발행할 때 `lastCallsign`, `lastCallsignTsMs`, `lastRegistration`을 비운다(D19).
+  발행, 플래그 설정. 이 이벤트의 `callsign`은 `lastCallsign`이 있고 `lastTsEventMs - lastCallsignTsMs <= ctx.callsign-carry-ms`일 때만 `lastCallsign`을 쓴다(D19).
+- `tombstone-ms`(10분) 지났고 `tombstoneEmitted=false` → `aircraft.state`에 **tombstone**(키=icao24, 값=null) 발행, 플래그 설정. 헤더는 `schema_version`만 붙인다. 발행할 때 `lastCallsign`, `lastCallsignTsMs`, `lastRegistration`을 비운다(D19).
 - `ctx.retention-ms`(30분) 지남 → `store.delete`
 - 규모 가정(최대 약 2만 키)에서 전체 순회는 허용한다.
 - 주의: stream time은 새 레코드가 들어와야 진행한다. 입력이 멈추면 정리도 멈춘다(허용).
@@ -922,7 +923,7 @@ api:
 - 각 앱: `/actuator/health`, `/actuator/prometheus`. Prometheus가 15초 간격으로 수집.
 - Grafana 대시보드(`infra/grafana/dashboards`) 필수 패널: 토픽별 처리량(msg/s), **컨슈머 그룹별 lag**(kafka-exporter), DLQ 비율(`reason`별), 종단
   지연 p50/p95/p99, MySQL 배치 크기/쓰기 지연, WebSocket 세션 수, 추적 항공기 수.
-- 종단 지연 계산: api가 delta를 송신할 때 `now(벽시계) - emit_wall_ms` 를 히스토그램에 기록한다. 이를 위해 api는 state 레코드 헤더의 `emit_wall_ms`를 보관한다.
+- 종단 지연 계산: api가 delta를 송신할 때 `now(벽시계) - emit_wall_ms` 를 히스토그램에 기록한다. 이를 위해 api는 state 레코드 헤더의 `emit_wall_ms`를 보관한다. `emit_wall_ms` 헤더가 없는 레코드(tombstone)는 측정에서 제외한다.
 
 ---
 
@@ -957,7 +958,7 @@ api:
 
 ### P1. MVP 한 줄 연결 (약 1~2주)
 
-- collector(adsb.fi 어댑터) → raw 발행. processor **최소 버전**: 검증 + 통과 → clean/state 발행(중복·이벤트 로직은 P3)
+- collector(adsb.fi 어댑터) → raw 발행. processor **최소 버전**: 검증 + 통과 → clean/state 발행(중복·이벤트 로직은 P3), tombstone과 ctx 정리(`ctx.retention-ms`) 주기 작업
 - sink-redis(Lua 업서트), api(REST 1·2·7, WebSocket, index.html 생성)
 - **DoD**: 브라우저(`http://localhost:8080`)에서 한국 상공 항공기가 표시되고
   갱신된다. `curl "localhost:8080/api/v1/aircraft?min_lat=33&min_lon=124&max_lat=39&max_lon=132"` 가 `count>0`.
@@ -970,7 +971,7 @@ api:
 
 ### P3. 스트림 처리 본 구현 (약 2~3주)
 
-- processor 전체 구현(9.3.3~9.3.8): 중복/순서/순간이동/플래그/phase/이벤트(이륙·착륙 포함)/펑추에이터. 12장 `TopologyTestDriver` 시나리오 전부 통과
+- processor 전체 구현(9.3.3~9.3.8): 중복/순서/순간이동/플래그/phase/이벤트(이륙·착륙 포함)/`SIGNAL_LOST` 주기 작업. 12장 `TopologyTestDriver` 시나리오 전부 통과
 - sink-mysql-events(`flight_events`), api의 REST 5·6, 이벤트/DLQ 확인용 Grafana 패널
 - **DoD**: 오염 주입 리플레이(dup 2%, late 1%, glitch 0.1%)에서 주입 없는 기준 실행 대비 증가분이 종류별 주입 건수와 허용 오차 내 일치(중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`/`processor_dropped_total`).
   공항별 이륙/착륙 이벤트가 `/airports/{icao}/traffic`에 나온다.
