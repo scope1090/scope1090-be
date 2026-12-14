@@ -114,5 +114,6 @@
 ## D23. sink-redis는 처리할 수 없는 메시지를 건너뛰고, Redis 쓰기 실패는 성공할 때까지 재시도한다 (2026-12-14)
 - **결정**: (1) 해석할 수 없는 값, 값이 `null` 문자열이거나 `icao24`가 없는 값, key가 없는 레코드, key와 `icao24`가 다른 레코드는 로그와 `sink_records_skipped_total{sink,reason}`을 남기고 건너뛴다. DLQ로 보내지 않는다. (2) Redis 쓰기 실패는 횟수 제한 없이 backoff를 두고 재시도하며 성공하기 전에는 오프셋을 커밋하지 않는다. (3) `|lon| > 180`이면 `geo:aircraft`에 넣지 않는다.
 - **이유**: 해석할 수 없는 메시지는 다시 읽어도 결과가 같아 재시도하면 뒤 메시지가 막힌다. DLQ는 processor만 발행한다(SPEC 7.1). Redis 메모리 부족처럼 풀리면 성공하는 상태도 명령 오류로 오므로 예외 종류만으로 영구 오류를 가르지 않는다. 범위 밖 경도는 `GEOADD`가 거부해, 같은 배치에 그 항공기의 tombstone이 있으면 재시도가 끝나지 않는다.
-- **알려진 한계**: 건너뛴 메시지의 원본은 sink가 따로 남기지 않는다. 계속 실패하는 쓰기가 있으면 그 컨슈머의 저장이 모두 멈추며 자동 알람은 없다. 범위 밖 경도는 `ac:{icao24}`에 그대로 저장된다.
-- **영향**: sink(리스너, 오류 처리, `RedisStateWriter`, 메트릭), docs(SPEC 9.4.1, 9.4.4). CONVENTIONS §3의 DLQ 규칙에 대해 sink-redis는 예외다. `common/model`, 토픽, API 변경 없음.
+- **규칙 예외**: CONVENTIONS §3은 처리할 수 없는 메시지를 원인·원본과 함께 DLQ(`aircraft.dlq`, `DlqEnvelope`)로 보내도록 한다. sink-redis는 (1)의 메시지를 DLQ로 보내지 않고 로그(reason, partition, offset, key)와 메트릭만 남긴다. 원본 값은 로그에 남기지 않는다. Redis 쓰기 실패는 예외 대상이 아니며 건너뛰지 않는다. 다른 앱에는 §3이 그대로 적용된다.
+- **알려진 한계**: 건너뛴 메시지의 원본은 sink가 따로 남기지 않는다. `aircraft.state`에서 compaction으로 지워지기 전까지만 partition·offset으로 찾을 수 있다. 계속 실패하는 쓰기가 있으면 그 컨슈머의 저장이 모두 멈추며 자동 알람은 없다. 범위 밖 경도는 `ac:{icao24}`에 그대로 저장된다.
+- **영향**: sink(리스너, 오류 처리, `RedisStateWriter`, 메트릭), docs(SPEC 9.4.1, 9.4.4). `common/model`, 토픽, API 변경 없음.
