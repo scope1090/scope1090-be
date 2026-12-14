@@ -32,7 +32,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(
+        properties = {
+            "sink.mysql.url=jdbc:mysql://localhost:3306/test",
+            "sink.mysql.username=test",
+            "sink.mysql.password=test"
+        })
 @DirtiesContext
 class RedisStateListenerIT {
 

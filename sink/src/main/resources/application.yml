@@ -1,10 +1,12 @@
 spring:
   application:
     name: scope1090-sink
+  config:
+    import: optional:classpath:application-local.yml
   datasource:
-    url: jdbc:mysql://localhost:3306/scope1090_data?rewriteBatchedStatements=true&connectionTimeZone=UTC
-    username: root
-    password:
+    url: ${sink.mysql.url}
+    username: ${sink.mysql.username}
+    password: ${sink.mysql.password}
   data:
     redis:
       host: ${sink.redis.host}
