@@ -23,6 +23,7 @@
 | 1.0 | 2026-12-13 | 최초 작성 (SkyTrack)                                                                        |
 | 2.0 | 2026-12-13 | scope1090 명세: 이력 저장 MySQL(D5, D6), 앱 내부 구조(D9), 수집 범위 한국(D13), 항적 조회 24시간·이벤트 enum(D14) |
 | 2.1 | 2026-12-13 | 데이터 소스 확정: 실시간 adsb.fi(예비 adsb.lol), 리플레이 adsb.lol 과거 기록, OpenSky 예약(D17), 수집·충돌 규칙(D18). 9.2, 6.1, 10, 12, 13, 17장 반영 |
+| 2.2 | 2026-12-14 | 편명·등록번호 유지와 sink-redis 교체 방식(D19). 6.2, 9.3, 9.4.1, 12장 반영 |
 
 ---
 
@@ -228,6 +229,7 @@ AircraftReport의 모든 필드(위치/운동 정보) + 아래 파생 필드.
 | phase         | string   | `GROUND` / `CLIMB` / `LEVEL` / `CRUISE` / `DESCENT` / `UNKNOWN`   |
 | flags         | string[] | `ALT_SUSPECT`, `SPEED_SUSPECT`, `POS_RESET`, `ON_GROUND_INFERRED` |
 
+- `callsign`, `registration`은 입력에 없으면 직전 값이 들어갈 수 있다(D19). `late=true`인 `clean`은 채우지 않는다.
 - 값이 `null`인 레코드(**tombstone**)는 "추적 종료(제거)"를 뜻한다(9.3.8).
 
 ### 6.3 AircraftEvent — `aircraft.events` 값
@@ -497,6 +499,8 @@ Source(aircraft.raw)
 | teleportStreak, teleportCandidate             | 순간이동 후보 연속 횟수와 후보 점       |
 | inAirportIcao                                 | 현재 공항 구역                  |
 | squawk, rapidDescentActive, signalLostEmitted | 이벤트 중복 방지                 |
+| lastCallsign, lastCallsignTsMs                | 마지막으로 실제 받은 편명과 그 `ts_event_ms` (D19) |
+| lastRegistration                              | 마지막으로 받은 등록번호 (D19)      |
 
 #### 9.3.3 처리 알고리즘 (레코드 1건)
 
@@ -520,6 +524,11 @@ r = 입력 AircraftReport
    - alt_baro_ft 가 [alt-min, alt-max] 밖 → alt_baro_ft 제거 + ALT_SUSPECT
    - gs_kt > speed-max-kt → gs_kt 제거 + SPEED_SUSPECT
    - on_ground 미제공: alt_baro_ft <= 100 이고 gs_kt < 40 이면 true로 추정 + ON_GROUND_INFERRED (그 외 false 추정)
+5-1. 식별 정보 유지(D19):
+   - r.callsign 이 있으면 lastCallsign, lastCallsignTsMs(= r.ts_event_ms) 갱신
+   - 없고 lastCallsign 이 있고 r.ts_event_ms - lastCallsignTsMs <= ctx.callsign-carry-ms 이면 lastCallsign 으로 채움 (시각은 갱신 안 함)
+   - r.registration 이 있으면 lastRegistration 갱신, 없으면 lastRegistration 으로 채움
+   - 채운 값은 events, clean(late=false), state 에 적용. late 경로와 DLQ·중복은 저장 값을 바꾸지 않고 채우지 않음
 6. 파생: phase (9.3.5)
 7. 이벤트 판정 (9.3.7) → events 발행
 8. ctx 갱신 후 store.put
@@ -566,8 +575,8 @@ r = 입력 AircraftReport
 store 전체를 순회:
 
 - `lastSeenStreamMs`가 `signal-lost-ms`(5분) 지났고 비행 중(`on_ground=false`)이며 `signalLostEmitted=false` → `SIGNAL_LOST` 이벤트
-  발행, 플래그 설정
-- `tombstone-ms`(10분) 지남 → `aircraft.state`에 **tombstone**(키=icao24, 값=null) 발행
+  발행, 플래그 설정. 이 이벤트의 `callsign`은 `lastTsEventMs - lastCallsignTsMs <= ctx.callsign-carry-ms`일 때만 `lastCallsign`을 쓴다(D19).
+- `tombstone-ms`(10분) 지남 → `aircraft.state`에 **tombstone**(키=icao24, 값=null) 발행. 발행할 때 `lastCallsign`, `lastCallsignTsMs`, `lastRegistration`을 비운다(D19).
 - `ctx.retention-ms`(30분) 지남 → `store.delete`
 - 규모 가정(최대 약 2만 키)에서 전체 순회는 허용한다.
 - 주의: stream time은 새 레코드가 들어와야 진행한다. 입력이 멈추면 정리도 멈춘다(허용).
@@ -585,6 +594,7 @@ store 전체를 순회:
 | stale.signal-lost-ms                                | 300000                       |
 | stale.tombstone-ms                                  | 600000                       |
 | ctx.retention-ms                                    | 1800000                      |
+| ctx.callsign-carry-ms                               | 600000                       |
 | punctuate.interval-ms                               | 30000                        |
 | geofence.enter-km / exit-km / alt-max-ft            | 15 / 20 / 10000              |
 | takeoff-airport-match-km / landing-airport-match-km | 10 / 10                      |
@@ -615,8 +625,13 @@ Redis 키:
 -- ARGV[1]=ts, ARGV[2]=icao24, ARGV[3]=lon, ARGV[4]=lat, ARGV[5]=geoFlag(1/0), ARGV[6..]=field,value,...
 local cur = redis.call('HGET', KEYS[1], 'ts_event_ms')
 if cur and tonumber(cur) >= tonumber(ARGV[1]) then return 0 end
+redis.call('DEL', KEYS[1])  -- 이번 상태에 없는 필드를 남기지 않는다(D19)
 redis.call('HSET', KEYS[1], unpack(ARGV, 6))
-if ARGV[5] == '1' then redis.call('GEOADD', KEYS[2], ARGV[3], ARGV[4], ARGV[2]) end
+if ARGV[5] == '1' then
+  redis.call('GEOADD', KEYS[2], ARGV[3], ARGV[4], ARGV[2])
+else
+  redis.call('ZREM', KEYS[2], ARGV[2])
+end
 redis.call('ZADD', KEYS[3], ARGV[1], ARGV[2])
 return 1
 ```
@@ -904,7 +919,7 @@ api:
 |-----------|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 단위 | `GeoUtil`, `Units`, 검증 규칙, phase 판정, adsb.fi/adsb.lol 응답과 trace 매핑 | JUnit |
 | 구조        | 패키지 의존 방향, 벽시계 금지, 앱 간 의존 금지                           | ArchUnit (CONVENTIONS.md 6장)                                                                                                                                               |
-| 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 |
+| 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 ⑨값이 없는 신호(편명 미수신·유지·만료·새 값·late 점) |
 | 통합        | collector→Kafka→processor→sink→Redis/MySQL             | Testcontainers. 골든 입력을 넣고 결과 행/키 수와 값 검증                                                                                                                                   |
 | 멱등        | 같은 입력 2회 처리                                            | Redis 값 불변, MySQL 행 수 불변(UNIQUE 키)                                                                                                                                         |
 | E2E(리플레이) | 오염 주입 리플레이                                             | 주입 건수(`collector_injected_total`)와 DLQ/중복 카운트가 일치하는지 검증                                                                                                                    |
