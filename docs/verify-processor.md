@@ -156,3 +156,14 @@ curl -s localhost:8082/actuator/prometheus | grep -E "^processor_(records_in|tom
 - `raw`나 `state`에 기존 데이터가 있으면 그 키들도 같이 정리되어 tombstone과 `store_size` 값이 예상보다 크다. 값이 어긋나면 기준 메트릭을 먼저 기록해 두고 증가분으로 비교한다.
 - 입력이 들어오지 않는 파티션의 ctx는 정리되지 않는다(stream time이 진행하지 않는다).
 - 한 번 투입한 `ts_ingest_ms`보다 과거 값을 다시 넣어도 stream time은 되돌아가지 않는다. 재시험하려면 새 키를 쓰거나 `state`/`raw`를 정리하고 처음부터 한다.
+
+## 확인 결과(2026-12-15)
+
+`aircraft.raw`, `aircraft.state`에 이전 실험 데이터가 남아 있던 환경에서 확인했다. 기준 메트릭은 `records_in` 0, `tombstones` 14, `store_size` 26이었다(재기동 직후 주기 작업이 먼저 돌았다. 원인은 파티션별 stream time 복원으로 추정하며 확인하지 않았다).
+
+- 기동: health `UP`, `RUNNING` 전환 확인
+- 10분 뒤: 잘못된 레코드 40건 투입 후 `records_in` 40, `processor_dropped_total{reason="LAT_LON_RANGE"}` 40, `tombstones` 35, `store_size` 1
+- tombstone: `state` 토픽에서 35줄(값 `null`, 헤더 `schema_version:1`), 중복 키 없음, `a1b2c3` 포함
+- 30분 뒤: 레코드 40건 추가 후 `records_in` 80, `LAT_LON_RANGE` 80, `tombstones` 35(추가 발행 없음), `store_size` 0
+- DLQ: `aircraft.dlq` 82줄(이전 실험 2건 + 이번 80건)
+- 이번에 하지 않은 것: 30분 뒤 이후 `state` 토픽 재조회, DLQ 내용 조회
