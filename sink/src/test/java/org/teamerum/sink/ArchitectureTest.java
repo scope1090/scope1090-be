@@ -24,6 +24,15 @@ class ArchitectureTest {
                     .beInterfaces();
 
     @ArchTest
+    static final ArchRule inbound_does_not_use_outbound =
+            noClasses()
+                    .that()
+                    .resideInAPackage("..adapter.in..")
+                    .should()
+                    .dependOnClassesThat()
+                    .resideInAPackage("..adapter.out..");
+
+    @ArchTest
     static final ArchRule port_does_not_know_technology =
             noClasses()
                     .that()
