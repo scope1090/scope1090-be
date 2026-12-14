@@ -1,11 +1,40 @@
 spring:
   application:
     name: scope1090-sink
+  data:
+    redis:
+      host: ${sink.redis.host}
+      port: ${sink.redis.port}
+      timeout: 5s
+  kafka:
+    bootstrap-servers: localhost:29092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 30000
+        max.block.ms: 5000
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 500
+    listener:
+      type: batch
+      ack-mode: manual
 server:
   port: 8083
+
+sink:
+  redis:
+    host: localhost
+    port: 6379
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
