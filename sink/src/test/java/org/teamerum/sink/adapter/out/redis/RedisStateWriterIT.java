@@ -62,7 +62,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void storesHashGeoAndSeen() {
+    void 새_상태는_해시와_위치_시각_목록에_저장한다() {
         write(state(1_000, 37.5, "KAL001", 30_000));
 
         assertThat(hash())
@@ -81,7 +81,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void sameInputTwiceKeepsSameResult() {
+    void 같은_입력을_두_번_넣어도_결과가_같다() {
         write(state(1_000, 37.5, "KAL001", 30_000));
         var first = hash();
 
@@ -93,7 +93,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void ignoresOlderOrEqualTimestamp() {
+    void 더_오래되거나_같은_시각의_상태는_무시한다() {
         write(state(2_000, 37.5, "KAL001", 30_000));
 
         write(state(1_000, 33.0, "OLD", 100));
@@ -104,7 +104,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void newerStateDropsMissingFields() {
+    void 새_상태에_없는_필드는_지운다() {
         write(state(1_000, 37.5, "KAL001", 30_000));
 
         write(state(2_000, 37.6, null, null));
@@ -115,7 +115,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void leavesOutOfGeoRangeOnlyFromGeoIndex() {
+    void 위도_85를_넘으면_위치_목록에서만_뺀다() {
         write(state(1_000, 84.0, "KAL001", 30_000));
 
         write(state(2_000, 86.0, "KAL001", 30_000));
@@ -126,7 +126,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void tombstoneRemovesAllThreeKeys() {
+    void tombstone은_세_키를_모두_지운다() {
         write(state(1_000, 37.5, "KAL001", 30_000));
 
         writer.write(List.of(StateChange.remove(ICAO)));
@@ -137,7 +137,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void keepsUpsertAndTombstoneOrderInBatch() {
+    void 한_배치의_저장과_삭제는_순서대로_반영한다() {
         writer.write(
                 List.of(
                         StateChange.upsert(state(1_000, 37.5, "KAL001", 30_000)),
@@ -149,7 +149,7 @@ class RedisStateWriterIT {
     }
 
     @Test
-    void storesEmptyFlagsAsEmptyString() {
+    void flags가_비면_빈_문자열로_저장한다() {
         write(stateWithFlags(1_000, List.of()));
 
         assertThat(hash()).containsEntry("flags", "");
