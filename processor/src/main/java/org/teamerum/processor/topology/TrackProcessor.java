@@ -1,0 +1,152 @@
+package org.teamerum.processor.topology;
+
+import java.util.List;
+import java.util.Optional;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.header.Headers;
+import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.apache.kafka.streams.processor.api.Processor;
+import org.apache.kafka.streams.processor.api.ProcessorContext;
+import org.apache.kafka.streams.processor.api.Record;
+import org.apache.kafka.streams.processor.api.RecordMetadata;
+import org.apache.kafka.streams.state.KeyValueStore;
+import org.teamerum.common.Json;
+import org.teamerum.common.model.AircraftReport;
+import org.teamerum.common.model.AircraftState;
+import org.teamerum.common.model.DlqEnvelope;
+import org.teamerum.common.model.DlqReason;
+import org.teamerum.common.model.Phase;
+import org.teamerum.common.model.Topics;
+import org.teamerum.processor.TrackProcessorMetrics;
+import org.teamerum.processor.domain.CorrectionResult;
+import org.teamerum.processor.domain.CorrectionRule;
+import org.teamerum.processor.domain.PhaseClassifier;
+import org.teamerum.processor.domain.ReportValidator;
+import org.teamerum.processor.domain.TrackContext;
+
+/** aircraft.raw의 점 1건을 처리한다 */
+public final class TrackProcessor implements Processor<String, String, String, String> {
+
+    private static final List<String> COPIED_HEADERS = List.of("emit_wall_ms", "schema_version");
+
+    private final ReportValidator validator;
+    private final CorrectionRule correctionRule;
+    private final PhaseClassifier phaseClassifier;
+    private final TrackProcessorMetrics metrics;
+
+    private ProcessorContext<String, String> context;
+    private KeyValueStore<String, byte[]> store;
+
+    public TrackProcessor(
+            ReportValidator validator,
+            CorrectionRule correctionRule,
+            PhaseClassifier phaseClassifier,
+            TrackProcessorMetrics metrics) {
+        this.validator = validator;
+        this.correctionRule = correctionRule;
+        this.phaseClassifier = phaseClassifier;
+        this.metrics = metrics;
+    }
+
+    @Override
+    public void init(ProcessorContext<String, String> context) {
+        this.context = context;
+        this.store = context.getStateStore(TopologyConfig.STORE_TRACK_CTX);
+    }
+
+    @Override
+    public void process(Record<String, String> record) {
+        metrics.recordIn();
+
+        AircraftReport report = parse(record);
+        if (report == null) {
+            return;
+        }
+        Optional<DlqReason> invalid = validator.validate(report);
+        if (invalid.isPresent()) {
+            toDlq(record, invalid.get(), "validation failed");
+            return;
+        }
+
+        String key = report.icao24();
+        TrackContext previous = TrackContextCodec.deserialize(store.get(key));
+
+        CorrectionResult corrected = correctionRule.apply(report);
+        Phase phase = phaseClassifier.classify(corrected.report());
+
+        TrackContext.Builder next =
+                previous == null
+                        ? TrackContext.builder().firstSeenMs(report.tsEventMs())
+                        : previous.toBuilder();
+        TrackContext updated =
+                next.lastTsEventMs(report.tsEventMs())
+                        .lastLat(report.lat())
+                        .lastLon(report.lon())
+                        .lastOnGround(corrected.report().onGround())
+                        .lastSeenStreamMs(context.currentStreamTimeMs())
+                        .build();
+        store.put(key, TrackContextCodec.serialize(updated));
+
+        AircraftState state =
+                AircraftState.of(
+                        corrected.report(),
+                        updated.firstSeenMs(),
+                        phase,
+                        List.copyOf(corrected.flags()));
+        forward(record, key, state.withLate(false), TopologyConfig.SINK_CLEAN);
+        forward(record, key, state, TopologyConfig.SINK_STATE);
+    }
+
+    private AircraftReport parse(Record<String, String> record) {
+        if (record.value() == null) {
+            toDlq(record, DlqReason.PARSE_ERROR, "value is null");
+            return null;
+        }
+        try {
+            return Json.fromJson(record.value(), AircraftReport.class);
+        } catch (RuntimeException e) {
+            toDlq(record, DlqReason.PARSE_ERROR, e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private void forward(
+            Record<String, String> input, String key, AircraftState value, String sink) {
+        context.forward(
+                new Record<>(
+                        key, Json.toJson(value), input.timestamp(), copyHeaders(input.headers())),
+                sink);
+    }
+
+    private void toDlq(Record<String, String> record, DlqReason reason, String detail) {
+        metrics.recordDropped(reason);
+        RecordMetadata meta = context.recordMetadata().orElse(null);
+        DlqEnvelope envelope =
+                DlqEnvelope.of(
+                        reason,
+                        detail,
+                        meta == null ? Topics.RAW : meta.topic(),
+                        meta == null ? -1 : meta.partition(),
+                        meta == null ? -1L : meta.offset(),
+                        record.value(),
+                        context.currentStreamTimeMs());
+        context.forward(
+                new Record<String, String>(
+                        null,
+                        Json.toJson(envelope),
+                        record.timestamp(),
+                        copyHeaders(record.headers())),
+                TopologyConfig.SINK_DLQ);
+    }
+
+    private static Headers copyHeaders(Headers source) {
+        RecordHeaders copy = new RecordHeaders();
+        for (String name : COPIED_HEADERS) {
+            Header header = source.lastHeader(name);
+            if (header != null) {
+                copy.add(name, header.value());
+            }
+        }
+        return copy;
+    }
+}

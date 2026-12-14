@@ -1,0 +1,61 @@
+package org.teamerum.processor.topology;
+
+import org.apache.kafka.common.serialization.Serdes;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.apache.kafka.streams.Topology;
+import org.apache.kafka.streams.state.Stores;
+import org.teamerum.common.model.Topics;
+import org.teamerum.processor.TrackProcessorMetrics;
+import org.teamerum.processor.config.ProcessorProperties;
+import org.teamerum.processor.domain.CorrectionRule;
+import org.teamerum.processor.domain.PhaseClassifier;
+import org.teamerum.processor.domain.ReportValidator;
+
+public final class TopologyConfig {
+
+    public static final String SOURCE_RAW = "source-raw";
+    public static final String PROCESSOR = "track-processor";
+    public static final String STORE_TRACK_CTX = "track-ctx";
+    public static final String SINK_CLEAN = "sink-clean";
+    public static final String SINK_STATE = "sink-state";
+    public static final String SINK_EVENTS = "sink-events";
+    public static final String SINK_DLQ = "sink-dlq";
+
+    private TopologyConfig() {}
+
+    public static Topology build(ProcessorProperties props, TrackProcessorMetrics metrics) {
+        ReportValidator validator = new ReportValidator(props.validation().futureSkewMs());
+        CorrectionRule correctionRule =
+                new CorrectionRule(
+                        props.validation().altMinFt(),
+                        props.validation().altMaxFt(),
+                        props.validation().speedMaxKt());
+        PhaseClassifier phaseClassifier =
+                new PhaseClassifier(
+                        props.phase().climbFpm(),
+                        props.phase().descentFpm(),
+                        props.phase().cruiseAltFt());
+
+        Topology topology = new Topology();
+        topology.addSource(new IngestTimestampExtractor(), SOURCE_RAW, Topics.RAW);
+        topology.addProcessor(
+                PROCESSOR,
+                () -> new TrackProcessor(validator, correctionRule, phaseClassifier, metrics),
+                SOURCE_RAW);
+        topology.addStateStore(
+                Stores.keyValueStoreBuilder(
+                        Stores.persistentKeyValueStore(STORE_TRACK_CTX),
+                        Serdes.String(),
+                        Serdes.ByteArray()),
+                PROCESSOR);
+        addSink(topology, SINK_CLEAN, Topics.CLEAN);
+        addSink(topology, SINK_STATE, Topics.STATE);
+        addSink(topology, SINK_EVENTS, Topics.EVENTS);
+        addSink(topology, SINK_DLQ, Topics.DLQ);
+        return topology;
+    }
+
+    private static void addSink(Topology topology, String name, String topic) {
+        topology.addSink(name, topic, new StringSerializer(), new StringSerializer(), PROCESSOR);
+    }
+}

@@ -1,0 +1,331 @@
+package org.teamerum.processor.topology;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Properties;
+import org.apache.kafka.common.header.Headers;
+import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.apache.kafka.common.serialization.Serdes;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.apache.kafka.streams.StreamsConfig;
+import org.apache.kafka.streams.TestInputTopic;
+import org.apache.kafka.streams.TestOutputTopic;
+import org.apache.kafka.streams.TopologyTestDriver;
+import org.apache.kafka.streams.state.KeyValueStore;
+import org.apache.kafka.streams.test.TestRecord;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.teamerum.common.Json;
+import org.teamerum.common.model.AircraftReport;
+import org.teamerum.common.model.AircraftState;
+import org.teamerum.common.model.DlqEnvelope;
+import org.teamerum.common.model.DlqReason;
+import org.teamerum.common.model.Phase;
+import org.teamerum.common.model.StateFlag;
+import org.teamerum.common.model.Topics;
+import org.teamerum.processor.TestProcessorProperties;
+import org.teamerum.processor.TrackProcessorMetrics;
+import org.teamerum.processor.domain.TrackContext;
+
+class TrackProcessorTest {
+
+    private static final long EVENT_MS = 1_700_000_000_000L;
+    private static final long INGEST_MS = EVENT_MS + 1000;
+
+    @TempDir Path stateDir;
+
+    private SimpleMeterRegistry registry;
+    private TopologyTestDriver driver;
+    private TestInputTopic<String, String> raw;
+    private TestOutputTopic<String, String> clean;
+    private TestOutputTopic<String, String> state;
+    private TestOutputTopic<String, String> events;
+    private TestOutputTopic<String, String> dlq;
+
+    @BeforeEach
+    void setUp() {
+        registry = new SimpleMeterRegistry();
+        Properties config = new Properties();
+        config.put(StreamsConfig.APPLICATION_ID_CONFIG, "track-processor-test");
+        config.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "dummy:9092");
+        config.put(StreamsConfig.STATE_DIR_CONFIG, stateDir.toString());
+        config.put(StreamsConfig.DEFAULT_KEY_SERDE_CLASS_CONFIG, Serdes.StringSerde.class);
+        config.put(StreamsConfig.DEFAULT_VALUE_SERDE_CLASS_CONFIG, Serdes.StringSerde.class);
+        driver =
+                new TopologyTestDriver(
+                        TopologyConfig.build(
+                                TestProcessorProperties.defaults(),
+                                new TrackProcessorMetrics(registry)),
+                        config);
+        raw = driver.createInputTopic(Topics.RAW, new StringSerializer(), new StringSerializer());
+        clean =
+                driver.createOutputTopic(
+                        Topics.CLEAN, new StringDeserializer(), new StringDeserializer());
+        state =
+                driver.createOutputTopic(
+                        Topics.STATE, new StringDeserializer(), new StringDeserializer());
+        events =
+                driver.createOutputTopic(
+                        Topics.EVENTS, new StringDeserializer(), new StringDeserializer());
+        dlq =
+                driver.createOutputTopic(
+                        Topics.DLQ, new StringDeserializer(), new StringDeserializer());
+    }
+
+    @AfterEach
+    void tearDown() {
+        driver.close();
+    }
+
+    private static AircraftReport.Builder base() {
+        return AircraftReport.builder()
+                .icao24("abc123")
+                .lat(37.5)
+                .lon(127.0)
+                .tsEventMs(EVENT_MS)
+                .tsIngestMs(INGEST_MS)
+                .source(AircraftReport.SOURCE_ADSB_FI);
+    }
+
+    private void send(AircraftReport report) {
+        raw.pipeInput(report.icao24(), Json.toJson(report));
+    }
+
+    private AircraftState readState() {
+        return Json.fromJson(state.readValue(), AircraftState.class);
+    }
+
+    private DlqEnvelope readDlq() {
+        return Json.fromJson(dlq.readValue(), DlqEnvelope.class);
+    }
+
+    private double dropped(DlqReason reason) {
+        return registry.get("processor.dropped").tag("reason", reason.name()).counter().count();
+    }
+
+    // ---- 정상 경로 ----
+
+    @Test
+    void 정상_점은_clean과_state에_같은_내용으로_나온다() {
+        send(base().altBaroFt(35000).gsKt(450.0).vrateFpm(0).onGround(false).build());
+
+        assertThat(clean.getQueueSize()).isEqualTo(1L);
+        assertThat(state.getQueueSize()).isEqualTo(1L);
+        AircraftState cleanState = Json.fromJson(clean.readValue(), AircraftState.class);
+        AircraftState stateState = readState();
+        assertThat(cleanState)
+                .usingRecursiveComparison()
+                .ignoringFields("late")
+                .isEqualTo(stateState);
+        assertThat(stateState.icao24()).isEqualTo("abc123");
+        assertThat(stateState.phase()).isEqualTo(Phase.CRUISE);
+        assertThat(dlq.isEmpty()).isTrue();
+        assertThat(events.isEmpty()).isTrue();
+    }
+
+    @Test
+    void clean에는_late_false가_있고_state에는_late가_없다() {
+        send(base().altBaroFt(35000).onGround(false).build());
+
+        assertThat(clean.readValue()).contains("\"late\":false");
+        assertThat(state.readValue()).doesNotContain("late");
+    }
+
+    @Test
+    void 출력_키는_icao24이고_타임스탬프는_입력의_ts_ingest_ms와_같다() {
+        send(base().altBaroFt(35000).onGround(false).build());
+
+        TestRecord<String, String> out = state.readRecord();
+
+        assertThat(out.getKey()).isEqualTo("abc123");
+        assertThat(out.getRecordTime().toEpochMilli()).isEqualTo(INGEST_MS);
+    }
+
+    @Test
+    void 헤더_emit_wall_ms와_schema_version만_입력에서_출력으로_복사된다() {
+        Headers headers = new RecordHeaders();
+        headers.add("emit_wall_ms", "1700000000500".getBytes(StandardCharsets.UTF_8));
+        headers.add("schema_version", "1".getBytes(StandardCharsets.UTF_8));
+        headers.add("trace", "x".getBytes(StandardCharsets.UTF_8));
+        AircraftReport report = base().altBaroFt(35000).onGround(false).build();
+
+        raw.pipeInput(
+                new TestRecord<>(
+                        report.icao24(),
+                        Json.toJson(report),
+                        headers,
+                        Instant.ofEpochMilli(INGEST_MS)));
+
+        for (TestRecord<String, String> out :
+                new TestRecord[] {clean.readRecord(), state.readRecord()}) {
+            assertThat(
+                            new String(
+                                    out.getHeaders().lastHeader("emit_wall_ms").value(),
+                                    StandardCharsets.UTF_8))
+                    .isEqualTo("1700000000500");
+            assertThat(
+                            new String(
+                                    out.getHeaders().lastHeader("schema_version").value(),
+                                    StandardCharsets.UTF_8))
+                    .isEqualTo("1");
+            assertThat(out.getHeaders().lastHeader("trace")).isNull();
+        }
+    }
+
+    @Test
+    void 범위_밖_고도와_속도는_제거되고_플래그가_붙는다() {
+        send(base().altBaroFt(70000).gsKt(3000.0).onGround(false).build());
+
+        AircraftState out = readState();
+
+        assertThat(out.altBaroFt()).isNull();
+        assertThat(out.gsKt()).isNull();
+        assertThat(out.flags()).containsExactly(StateFlag.ALT_SUSPECT, StateFlag.SPEED_SUSPECT);
+    }
+
+    @Test
+    void on_ground가_없고_낮고_느리면_true로_추정하고_phase는_GROUND다() {
+        send(base().altBaroFt(50).gsKt(10.0).build());
+
+        AircraftState out = readState();
+
+        assertThat(out.onGround()).isTrue();
+        assertThat(out.phase()).isEqualTo(Phase.GROUND);
+        assertThat(out.flags()).containsExactly(StateFlag.ON_GROUND_INFERRED);
+    }
+
+    @Test
+    void 상승_중이면_phase는_CLIMB이다() {
+        send(base().altBaroFt(10000).vrateFpm(1500).onGround(false).build());
+
+        assertThat(readState().phase()).isEqualTo(Phase.CLIMB);
+    }
+
+    @Test
+    void 같은_항공기의_다음_점에서도_firstSeenMs는_처음_관측_시각이다() {
+        send(base().altBaroFt(10000).onGround(false).build());
+        send(
+                base().tsEventMs(EVENT_MS + 5000)
+                        .tsIngestMs(INGEST_MS + 5000)
+                        .altBaroFt(10100)
+                        .onGround(false)
+                        .build());
+
+        AircraftState first = readState();
+        AircraftState second = readState();
+
+        assertThat(first.firstSeenMs()).isEqualTo(EVENT_MS);
+        assertThat(second.firstSeenMs()).isEqualTo(EVENT_MS);
+        assertThat(second.tsEventMs()).isEqualTo(EVENT_MS + 5000);
+    }
+
+    @Test
+    void 항공기마다_firstSeenMs가_따로다() {
+        send(base().icao24("abc123").altBaroFt(10000).onGround(false).build());
+        send(
+                base().icao24("def456")
+                        .tsEventMs(EVENT_MS + 10_000)
+                        .tsIngestMs(INGEST_MS + 10_000)
+                        .altBaroFt(10000)
+                        .onGround(false)
+                        .build());
+
+        assertThat(readState().firstSeenMs()).isEqualTo(EVENT_MS);
+        assertThat(readState().firstSeenMs()).isEqualTo(EVENT_MS + 10_000);
+    }
+
+    @Test
+    void 처리한_점은_track_ctx에_저장된다() {
+        send(base().altBaroFt(10000).onGround(false).build());
+
+        KeyValueStore<String, byte[]> store =
+                driver.getKeyValueStore(TopologyConfig.STORE_TRACK_CTX);
+        TrackContext ctx = TrackContextCodec.deserialize(store.get("abc123"));
+
+        assertThat(ctx.firstSeenMs()).isEqualTo(EVENT_MS);
+        assertThat(ctx.lastTsEventMs()).isEqualTo(EVENT_MS);
+        assertThat(ctx.lastLat()).isEqualTo(37.5);
+        assertThat(ctx.lastLon()).isEqualTo(127.0);
+        assertThat(ctx.lastOnGround()).isFalse();
+        assertThat(ctx.lastSeenStreamMs()).isEqualTo(INGEST_MS);
+    }
+
+    // ---- 실패 경로 ----
+
+    @Test
+    void 읽을_수_없는_값은_PARSE_ERROR로_dlq에_나오고_원본이_남는다() {
+        raw.pipeInput("abc123", "not json");
+
+        DlqEnvelope envelope = readDlq();
+
+        assertThat(envelope.reason()).isEqualTo(DlqReason.PARSE_ERROR);
+        assertThat(envelope.sourceTopic()).isEqualTo(Topics.RAW);
+        assertThat(envelope.originalValue()).isEqualTo("not json");
+        assertThat(clean.isEmpty()).isTrue();
+        assertThat(state.isEmpty()).isTrue();
+    }
+
+    @Test
+    void 필수_필드가_빠진_JSON도_PARSE_ERROR다() {
+        raw.pipeInput("abc123", "{\"icao24\":\"abc123\"}");
+
+        assertThat(readDlq().reason()).isEqualTo(DlqReason.PARSE_ERROR);
+        assertThat(state.isEmpty()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "ABC123, 37.5, 127.0, -1000, INVALID_ICAO24",
+        "abc123, 91.0, 127.0, -1000, LAT_LON_RANGE",
+        "abc123, 37.5, 181.0, -1000, LAT_LON_RANGE",
+        "abc123, 0.0, 0.0, -1000, NULL_ISLAND",
+        "abc123, 37.5, 127.0, 5001, FUTURE_TIMESTAMP",
+    })
+    void 검증에_실패한_점은_사유별로_dlq에_나오고_ctx를_만들지_않는다(
+            String icao24, double lat, double lon, long eventOffsetMs, DlqReason expected) {
+        send(base().icao24(icao24).lat(lat).lon(lon).tsEventMs(INGEST_MS + eventOffsetMs).build());
+
+        assertThat(readDlq().reason()).isEqualTo(expected);
+        assertThat(clean.isEmpty()).isTrue();
+        assertThat(state.isEmpty()).isTrue();
+        KeyValueStore<String, byte[]> store =
+                driver.getKeyValueStore(TopologyConfig.STORE_TRACK_CTX);
+        assertThat(store.get(icao24)).isNull();
+    }
+
+    @Test
+    void dlq_레코드는_키가_없고_헤더가_복사된다() {
+        Headers headers = new RecordHeaders();
+        headers.add("emit_wall_ms", "1700000000500".getBytes(StandardCharsets.UTF_8));
+
+        raw.pipeInput(
+                new TestRecord<>("abc123", "not json", headers, Instant.ofEpochMilli(INGEST_MS)));
+
+        TestRecord<String, String> out = dlq.readRecord();
+        assertThat(out.getKey()).isNull();
+        assertThat(out.getHeaders().lastHeader("emit_wall_ms")).isNotNull();
+    }
+
+    // ---- 지표 ----
+
+    @Test
+    void 입력과_제외_건수가_지표에_기록된다() {
+        send(base().altBaroFt(10000).onGround(false).build());
+        raw.pipeInput("abc123", "not json");
+        send(base().lat(91.0).build());
+
+        assertThat(registry.get("processor.records.in").counter().count()).isEqualTo(3.0);
+        assertThat(dropped(DlqReason.PARSE_ERROR)).isEqualTo(1.0);
+        assertThat(dropped(DlqReason.LAT_LON_RANGE)).isEqualTo(1.0);
+        assertThat(dropped(DlqReason.NULL_ISLAND)).isZero();
+    }
+}
