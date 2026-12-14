@@ -1,6 +1,12 @@
 spring:
   application:
     name: scope1090-sink
+  config:
+    import: optional:classpath:application-local.yml
+  datasource:
+    url: ${sink.mysql.url}
+    username: ${sink.mysql.username}
+    password: ${sink.mysql.password}
   data:
     redis:
       host: ${sink.redis.host}
@@ -32,6 +38,9 @@ sink:
   redis:
     host: localhost
     port: 6379
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
 
 management:
   endpoints:
