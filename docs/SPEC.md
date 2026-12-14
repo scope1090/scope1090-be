@@ -23,6 +23,7 @@
 | 1.0 | 2026-12-13 | 최초 작성 (SkyTrack)                                                                        |
 | 2.0 | 2026-12-13 | scope1090 명세: 이력 저장 MySQL(D5, D6), 앱 내부 구조(D9), 수집 범위 한국(D13), 항적 조회 24시간·이벤트 enum(D14) |
 | 2.1 | 2026-12-13 | 데이터 소스 확정: 실시간 adsb.fi(예비 adsb.lol), 리플레이 adsb.lol 과거 기록, OpenSky 예약(D17), 수집·충돌 규칙(D18). 9.2, 6.1, 10, 12, 13, 17장 반영 |
+| 2.2 | 2026-12-14 | 편명·등록번호 유지와 sink-redis 교체 방식(D19). 6.2, 9.3, 9.4.1, 12장 반영 |
 
 ---
 
@@ -228,7 +229,7 @@ AircraftReport의 모든 필드(위치/운동 정보) + 아래 파생 필드.
 | phase         | string   | `GROUND` / `CLIMB` / `LEVEL` / `CRUISE` / `DESCENT` / `UNKNOWN`   |
 | flags         | string[] | `ALT_SUSPECT`, `SPEED_SUSPECT`, `POS_RESET`, `ON_GROUND_INFERRED` |
 
-- `callsign`, `registration`은 입력에 없으면 직전 값이 들어갈 수 있다(D19). 그 밖의 선택 필드는 이번 점에 없으면 생략한다.
+- `callsign`, `registration`은 입력에 없으면 직전 값이 들어갈 수 있다(D19). `late=true`인 `clean`은 채우지 않는다.
 - 값이 `null`인 레코드(**tombstone**)는 "추적 종료(제거)"를 뜻한다(9.3.8).
 
 ### 6.3 AircraftEvent — `aircraft.events` 값
@@ -521,7 +522,7 @@ r = 입력 AircraftReport
    - on_ground 미제공: alt_baro_ft <= 100 이고 gs_kt < 40 이면 true로 추정 + ON_GROUND_INFERRED (그 외 false 추정)
 5-1. 식별 정보 유지(D19):
    - r.callsign 이 있으면 lastCallsign, lastCallsignTsMs(= r.ts_event_ms) 갱신
-   - 없고 r.ts_event_ms - lastCallsignTsMs <= ctx.callsign-carry-ms 이면 lastCallsign 으로 채움 (시각은 갱신 안 함)
+   - 없고 lastCallsign 이 있고 r.ts_event_ms - lastCallsignTsMs <= ctx.callsign-carry-ms 이면 lastCallsign 으로 채움 (시각은 갱신 안 함)
    - r.registration 이 있으면 lastRegistration 갱신, 없으면 lastRegistration 으로 채움
    - 채운 값은 events, clean(late=false), state 에 적용. late 경로와 DLQ·중복은 저장 값을 바꾸지 않고 채우지 않음
 6. 파생: phase (9.3.5)
@@ -570,7 +571,7 @@ r = 입력 AircraftReport
 store 전체를 순회:
 
 - `lastSeenStreamMs`가 `signal-lost-ms`(5분) 지났고 비행 중(`on_ground=false`)이며 `signalLostEmitted=false` → `SIGNAL_LOST` 이벤트
-  발행, 플래그 설정
+  발행, 플래그 설정. 이 이벤트의 `callsign`은 `lastTsEventMs - lastCallsignTsMs <= ctx.callsign-carry-ms`일 때만 `lastCallsign`을 쓴다(D19).
 - `tombstone-ms`(10분) 지남 → `aircraft.state`에 **tombstone**(키=icao24, 값=null) 발행. 발행할 때 `lastCallsign`, `lastCallsignTsMs`, `lastRegistration`을 비운다(D19).
 - `ctx.retention-ms`(30분) 지남 → `store.delete`
 - 규모 가정(최대 약 2만 키)에서 전체 순회는 허용한다.
@@ -905,7 +906,7 @@ api:
 |-----------|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 단위 | `GeoUtil`, `Units`, 검증 규칙, phase 판정, adsb.fi/adsb.lol 응답과 trace 매핑 | JUnit |
 | 구조        | 패키지 의존 방향, 벽시계 금지, 앱 간 의존 금지                           | ArchUnit (CONVENTIONS.md 6장)                                                                                                                                               |
-| 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 ⑨값이 없는 신호(편명 유지·만료·새 값·late 점) |
+| 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 ⑨값이 없는 신호(편명 미수신·유지·만료·새 값·late 점) |
 | 통합        | collector→Kafka→processor→sink→Redis/MySQL             | Testcontainers. 골든 입력을 넣고 결과 행/키 수와 값 검증                                                                                                                                   |
 | 멱등        | 같은 입력 2회 처리                                            | Redis 값 불변, MySQL 행 수 불변(UNIQUE 키)                                                                                                                                         |
 | E2E(리플레이) | 오염 주입 리플레이                                             | 주입 건수(`collector_injected_total`)와 DLQ/중복 카운트가 일치하는지 검증                                                                                                                    |

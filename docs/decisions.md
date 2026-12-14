@@ -93,5 +93,5 @@
 ## D19. 편명·등록번호는 processor가 유지하고 sink-redis는 상태를 교체한다 (2026-12-14)
 - **결정**: (1) 입력에 `callsign`이 없으면 processor가 직전 값으로 채운다. 마지막으로 실제 받은 `ts_event_ms`에서 `processor.ctx.callsign-carry-ms`(기본 600000)가 지나면 채우지 않는다. (2) `registration`은 시간 제한 없이 직전 값으로 채운다. (3) 채운 값은 `clean(late=false)`, `state`, `events`에 적용한다. (4) late 점은 채우지 않으며, late·DLQ·중복 레코드는 저장 값을 바꾸지 않는다. (5) tombstone을 발행할 때 저장 값을 비운다. (6) 다른 선택 필드는 채우지 않는다. (7) sink-redis는 더 새로운 상태를 받으면 `ac:{icao24}`를 지우고 다시 쓴다.
 - **이유**: `HSET`만으로는 이번 상태에 없는 고도·속도 등 옛 값이 남는다. 편명은 신호에 따라 빠질 수 있어 유지하되, 이전 편명이 계속 남지 않도록 시간을 제한한다. 유지 로직을 processor 한 곳에 두면 Redis와 api가 같은 값을 갖는다.
-- **알려진 한계**: `track_points`에서는 실제 수신값과 채운 값을 구분할 수 없다. 기본 10분은 실측 근거가 없어 조정할 수 있다.
-- **영향**: processor(`TrackContext`, 처리 알고리즘, 주기 작업, 설정), sink-redis(Lua). `common/model` 필드, `flags`, DB 스키마 변경은 없다.
+- **알려진 한계**: `track_points`에서는 실제 수신값과 채운 값을 구분할 수 없다. 기본 10분은 실측 근거가 없어 조정할 수 있다. 리플레이 입력은 준비 단계(SPEC 9.2.3)에서 `callsign`을 이어받으므로 10분 제한이 적용되지 않는다.
+- **영향**: processor(`TrackContext`, 처리 알고리즘, 주기 작업, 설정), sink-redis(Lua), sink-mysql(채운 값이 `track_points`에 저장), api(표시하는 값). `common/model` 필드, `flags`, DB 스키마 변경은 없다.
