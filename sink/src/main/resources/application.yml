@@ -38,6 +38,9 @@ sink:
   redis:
     host: localhost
     port: 6379
+  mysql:
+    batch-size: 5000
+    batch-interval-ms: 1000
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
