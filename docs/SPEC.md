@@ -307,8 +307,11 @@ enable.idempotence=true
 compression.type=lz4
 linger.ms=20
 batch.size=65536
+request.timeout.ms=10000
 delivery.timeout.ms=30000
 ```
+
+`delivery.timeout.ms`는 `linger.ms + request.timeout.ms` 이상이어야 한다. `request.timeout.ms`의 기본값(30000)을 쓰면 위 값에서 프로듀서 생성이 실패하므로 10000으로 낮춘다.
 
 직렬화 실패(영구 오류)는 재시도하지 않고 로그와 메트릭만 남긴다.
 
@@ -415,8 +418,9 @@ ReplayRunner                                                 // 리플레이 소
 | `type` | sig_type |
 
 - `ts_ingest_ms` = 응답 수신 시점 벽시계, `source` = `adsb_fi`.
-- 호출 주기: `collector.adsb.poll-interval-ms=5000`(원 두 개를 연달아 호출해도 초당 1회를 넘지 않게 호출 사이 간격을 둔다).
-- 429/5xx: 지수 백오프(최소 10초, 최대 5분) + 재시도 한도 없이 계속. `Retry-After`가 있으면 그 값을 따르고, 그 시간 동안은 호출하지 않는다. 429를 반복하면 IP가 제한될 수 있다.
+- 호출 주기: `collector.adsb.poll-interval-ms=5000`. 원 0 → 원 1 순서로 호출하고 두 호출 사이에 `call-gap-ms`(1200)만큼 쉰다(소스 제한 초당 1회). 한 주기가 주기보다 오래 걸리면 호출 간격만 쉬고 다음 주기를 시작한다(주기가 겹치지 않는다).
+- **한쪽 원만 실패**(타임아웃, 5xx, 해석 실패)하면 성공한 원의 결과만 발행하고 실패를 `collector_poll_errors_total`로 센다. 두 원이 모두 실패하면 그 주기는 발행하지 않는다. 실패한 원은 다음 주기에 다시 호출한다.
+- **429**: 남은 원은 호출하지 않고(제한은 IP 기준) `Retry-After`(초)만큼 쉰다. 헤더가 없거나 읽을 수 없으면 `rate-limit-backoff-ms`(10000), 최대 `rate-limit-max-ms`(60000)로 제한한다. 연속 429에 대한 지수 백오프는 P1에서는 두지 않는다. 429를 반복하면 IP가 제한될 수 있으므로 반복되면 백오프를 추가한다.
 - 같은 위치가 다음 폴링에 또 오는 것은 정상이다(`ts_event_ms`가 같음). 중복 제거는 processor가 한다(collector가 제거하지 않는다).
 
 #### 9.2.2 adsb.lol 어댑터 (예비 라이브 소스)
@@ -453,7 +457,7 @@ CLI/설정: `collector.mode=replay`, `collector.replay.input=<파일 또는 디�
 - 라이브 소스와 **동시에** 실행하지 않는다(상태를 오염시킴). 모드는 하나만 켠다.
 
 #### 9.2.4 메트릭
-`collector_reports_emitted_total{source}`, `collector_dropped_total{reason}`, `collector_poll_errors_total{source}`, `collector_poll_duration_seconds`, `collector_injected_total{kind}`.
+`collector_reports_emitted_total{source}`(발행 요청 건수), `collector_dropped_total{reason}`(제외 건수, reason은 `out_of_bbox` `no_position` `invalid_icao24` `non_icao_address`), `collector_poll_errors_total{source}`(실패한 원의 수), `collector_rate_limited_total{source}`(429 횟수), `collector_poll_duration_seconds`(한 주기 시간), `collector_injected_total{kind}`.
 
 #### 9.2.5 OpenSky 어댑터 (예약, 어댑터는 아직 만들지 않는다 — D17)
 `SourceAdapter` 포트만 있고 구현체는 없다. 출처 충돌 시험(검증 시나리오)이나 P4 이후 필요할 때 추가한다. 추가 시 참고할 사항(공식 문서 기준, 직접 호출로 검증하지 않음):
@@ -859,8 +863,17 @@ spring.kafka.bootstrap-servers: localhost:29092
 # collector (8081) — 실시간 수집은 한국 항공영역만(D13)
 collector:
   mode: adsb_fi            # adsb_fi | adsb_lol | replay  (opensky는 예약)
+  polling: { enabled: true }   # 시험에서는 false
   bbox: { min-lat: 33, min-lon: 124, max-lat: 39, max-lon: 132 }
-  adsb: {poll-interval-ms: 5000, circles: [{lat: 36.0, lon: 125.0, nm: 250}, {lat: 36.0, lon: 130.0, nm: 250}]}
+  adsb:
+    base-url: https://opendata.adsb.fi/api/v3
+    poll-interval-ms: 5000
+    call-gap-ms: 1200
+    rate-limit-backoff-ms: 10000
+    rate-limit-max-ms: 60000
+    connect-timeout-ms: 3000
+    read-timeout-ms: 5000
+    circles: [{lat: 36.0, lon: 125.0, nm: 250}, {lat: 36.0, lon: 130.0, nm: 250}]
   replay: {input: ./testdata/replay, format: report_jsonl, speed: 10, loop: false}
 # processor (8082): 9.3.9 표 참조
 # sink (8083)

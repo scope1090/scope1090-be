@@ -1,6 +1,21 @@
 spring:
   application:
     name: scope1090-collector
+  kafka:
+    bootstrap-servers: localhost:29092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      compression-type: lz4
+      batch-size: 65536
+      properties:
+        enable.idempotence: true
+        linger.ms: 20
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 30000
+        max.block.ms: 5000
+
 server:
   port: 8081
 
@@ -8,4 +23,24 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+
+collector:
+  polling:
+    enabled: true
+  bbox:
+    min-lat: 33
+    min-lon: 124
+    max-lat: 39
+    max-lon: 132
+  adsb:
+    base-url: https://opendata.adsb.fi/api/v3
+    poll-interval-ms: 5000
+    call-gap-ms: 1200
+    rate-limit-backoff-ms: 10000
+    rate-limit-max-ms: 60000
+    connect-timeout-ms: 3000
+    read-timeout-ms: 5000
+    circles:
+      - { lat: 36.0, lon: 125.0, nm: 250 }
+      - { lat: 36.0, lon: 130.0, nm: 250 }
