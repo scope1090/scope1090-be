@@ -67,7 +67,7 @@ public class AdsbAdapter {
             try {
                 long seconds = Long.parseLong(value.trim());
                 if (seconds >= 0) {
-                    return Math.min(seconds * 1000, maxMs);
+                    return Math.min(Math.max(seconds * 1000, backoffMs), maxMs);
                 }
             } catch (NumberFormatException ignored) {
                 // 날짜 형식 등은 기본값
