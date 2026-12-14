@@ -348,6 +348,15 @@ class TrackProcessorTest {
         assertThat(state.isEmpty()).isTrue();
     }
 
+    @Test
+    void 검증에_실패한_점의_dlq_detail에_실패한_값이_들어간다() {
+        send(base().lat(123.4).lon(127.0).tsEventMs(INGEST_MS - 1000).build());
+
+        DlqEnvelope envelope = readDlq();
+        assertThat(envelope.reason()).isEqualTo(DlqReason.LAT_LON_RANGE);
+        assertThat(envelope.detail()).isEqualTo("lat=123.4 lon=127.0");
+    }
+
     // ---- 지표 ----
 
     @Test

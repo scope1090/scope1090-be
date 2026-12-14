@@ -21,6 +21,7 @@ import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.domain.CorrectionResult;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.PhaseClassifier;
+import org.teamerum.processor.domain.Rejection;
 import org.teamerum.processor.domain.ReportValidator;
 import org.teamerum.processor.domain.TrackContext;
 
@@ -61,9 +62,10 @@ public final class TrackProcessor implements Processor<String, String, String, S
         if (report == null) {
             return;
         }
-        Optional<DlqReason> invalid = validator.validate(report);
-        if (invalid.isPresent()) {
-            toDlq(record, invalid.get(), "validation failed");
+
+        Optional<Rejection> rejection = validator.validate(report);
+        if (rejection.isPresent()) {
+            toDlq(record, rejection.get().reason(), rejection.get().detail());
             return;
         }
 
