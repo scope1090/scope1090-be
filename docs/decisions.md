@@ -116,3 +116,10 @@
 - **이유**: 해석할 수 없는 메시지는 다시 읽어도 결과가 같아 재시도하면 뒤 메시지가 막힌다. CONVENTIONS §3대로 원인과 원본을 DLQ에 남겨 대량 실패도 추적할 수 있게 한다. Redis를 먼저 써야 Redis 장애 중 재시도 때 DLQ가 중복 발행되지 않는다. Redis 메모리 부족처럼 풀리면 성공하는 상태도 명령 오류로 오므로 예외 종류만으로 영구 오류를 가르지 않는다. 범위 밖 경도는 `GEOADD`가 거부해, 같은 배치에 그 항공기의 tombstone이 있으면 재시도가 끝나지 않는다.
 - **알려진 한계**: DLQ 발행이 일부만 성공한 뒤 재시도하면 같은 메시지가 DLQ에 중복될 수 있다. DLQ 발행이 계속 실패하면 저장도 멈춘다. 계속 실패하는 쓰기가 있으면 그 컨슈머의 저장이 모두 멈추며 자동 알람은 없다. 범위 밖 경도는 `ac:{icao24}`에 그대로 저장된다.
 - **영향**: sink(리스너, 오류 처리, `DlqWriter`, `RedisStateWriter`, 메트릭), docs(SPEC 6.4, 7.1, 9.4.1, 9.4.4). `common/model`, DLQ 값 형식·key·파티션, API 변경 없음. `aircraft.dlq` 생성 앱에 sink-redis가 추가된다.
+
+## D24. MySQL 접근은 MyBatis로 하고 중복은 ON DUPLICATE KEY UPDATE로 처리한다 (2026-12-15)
+- **결정**: (1) `track_points` 저장은 MyBatis를 쓰고 SQL은 매퍼 XML에 둔다. (2) 중복은 D6의 `INSERT IGNORE` 대신 `ON DUPLICATE KEY UPDATE`(처음 값 유지)로 처리한다. (3) DB url, username, password는 커밋하지 않는 `application-local.yml`의 `sink.mysql.*`에 둔다.
+- **이유**: MyBatis는 팀 기술 스택이다. `INSERT IGNORE`는 중복이 아닌 오류도 경고로 낮춰, 잘못된 행이 드러나지 않고 저장되거나 버려질 수 있다.
+- **검토한 대안**: `JdbcTemplate`.
+- **알려진 한계**: `mybatis-spring-boot-starter` 4.1.0의 공식 지원 범위는 Spring Boot 4.1이며, 4.2.0에서는 통합 테스트 통과로만 확인했다. 앱 전용 DB 계정은 아직 없다.
+- **영향**: sink(MySQL 어댑터, 설정), docs(SPEC 2, 9.4.2, 10장). `common/model`, 토픽, API, DB 스키마 변경 없음.

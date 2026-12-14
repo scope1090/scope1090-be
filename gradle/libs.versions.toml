@@ -4,8 +4,10 @@ dependencyManagement = "1.1.7"
 archunit = "1.4.1"
 springdoc = "3.2.1"
 spotless = "8.12.0"
+mybatisStarter = "4.1.0"
 
 [libraries]
+mybatis-starter = { module = "org.mybatis.spring.boot:mybatis-spring-boot-starter", version.ref = "mybatisStarter" }
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 archunit = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
 springdoc-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }

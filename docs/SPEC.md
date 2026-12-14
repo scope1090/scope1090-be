@@ -28,6 +28,7 @@
 | 2.4 | 2026-12-14 | tombstone 주기 작업을 P1로 이동, tombstone 1회 발행과 헤더 규칙(D21). 8, 9.3, 11, 13장 반영 |
 | 2.5 | 2026-12-14 | `on_ground` 추정은 조건을 만족할 때만 true로 하고 그 외에는 비워 둠, phase에서 값이 없을 때의 처리(D22). 9.3.3, 9.3.5 반영 |
 | 2.6 | 2026-12-14 | sink-redis의 처리 불가 메시지의 DLQ 발행·재시도 규칙과 GEO 생략 조건(D23). 6.4, 7.1, 9.4.1, 9.4.4 반영 |
+| 2.7 | 2026-12-15 | MySQL 접근을 MyBatis로 하고 DB 접속 정보를 `application-local.yml`에 둠(D24). 2, 9.4.2, 10장 반영 |
 
 ---
 
@@ -70,7 +71,7 @@
 | 스트림 처리    | Kafka Streams (**Processor API** 사용), 클라이언트 3.7 이상 권장                                                                                                  |
 | 브로커       | Apache Kafka (KRaft, 단일 브로커), Kafka UI                                                                                                                 |
 | 최신 상태 저장  | Redis 7 (Lettuce)                                                                                                                                      |
-| 이력·이벤트 저장 | MySQL 8.0 (InnoDB, 일 단위 RANGE 파티션, JDBC `rewriteBatchedStatements=true`) — D6                                                                          |
+| 이력·이벤트 저장 | MySQL 8.0 (InnoDB, 일 단위 RANGE 파티션, MyBatis, JDBC `rewriteBatchedStatements=true`) — D6, D24                                                            |
 | 직렬화       | JSON (Jackson). Schema Registry는 사용하지 않음                                                                                                               |
 | 관측        | Micrometer + Prometheus + Grafana, kafka-exporter                                                                                                      |
 | 테스트       | JUnit 5, AssertJ, Testcontainers(Kafka, Redis, MySQL), ArchUnit, `TopologyTestDriver`                                                                  |
@@ -673,6 +674,7 @@ return 1
   파티션. `flight_events`는 파티션 없음(PK `event_id`).
 - 배치 INSERT: **5,000건 또는 1초** 중 먼저 도달하는 쪽(`sink.mysql.batch-size`, `batch-interval-ms`). 건건이 INSERT 금지.
   JDBC `rewriteBatchedStatements=true`.
+- SQL은 MyBatis 매퍼 XML(`resources/mapper`)에 둔다(D24).
 - **멱등**: `INSERT … ON DUPLICATE KEY UPDATE icao24=icao24`(track_points), `… ON DUPLICATE KEY UPDATE event_id=event_id`(
   flight_events). 같은 배치를 두 번 넣어도 행 수가 같아야 한다.
 - INSERT 성공 후에만 오프셋 커밋. 실패 시 재시도(지수 백오프), 계속 실패하면 컨슈머 일시정지 후 알람 메트릭.
@@ -919,6 +921,7 @@ collector:
 # sink (8083)
 sink:
   redis: { host: localhost, port: 6379 }
+  # mysql.url/username/password는 application-local.yml(커밋하지 않음)에 둔다(D24)
   mysql: { url: "jdbc:mysql://localhost:3306/scope1090_data?rewriteBatchedStatements=true&connectionTimeZone=UTC", batch-size: 5000, batch-interval-ms: 1000, partition: { ahead-days: 7, retention-days: 30 } }
 # api (8080)
 server.address: 127.0.0.1
