@@ -1,0 +1,40 @@
+package org.teamerum.processor;
+
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.stereotype.Component;
+import org.teamerum.common.model.DlqReason;
+
+@Component
+public class TrackProcessorMetrics {
+
+    private final MeterRegistry registry;
+    private final Counter recordsIn;
+
+    public TrackProcessorMetrics(MeterRegistry registry) {
+        this.registry = registry;
+        this.recordsIn =
+                Counter.builder("processor.records.in")
+                        .description("aircraft.raw에서 읽은 레코드 수(검증 전)")
+                        .register(registry);
+        // 한 번도 안 일어난 사유도 0으로 보이게 미리 등록
+        for (DlqReason reason : DlqReason.values()) {
+            droppedCounter(reason);
+        }
+    }
+
+    public void recordIn() {
+        recordsIn.increment();
+    }
+
+    public void recordDropped(DlqReason reason) {
+        droppedCounter(reason).increment();
+    }
+
+    private Counter droppedCounter(DlqReason reason) {
+        return Counter.builder("processor.dropped")
+                .description("dlq로 보낸 레코드 수")
+                .tag("reason", reason.name())
+                .register(registry);
+    }
+}
