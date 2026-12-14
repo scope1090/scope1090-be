@@ -9,3 +9,36 @@ management:
     web:
       exposure:
         include: health,info
+
+processor:
+  validation:
+    max-implied-speed-kt: 1800
+    consecutive-teleport-limit: 3
+    alt-min-ft: -1500
+    alt-max-ft: 60000
+    speed-max-kt: 1500
+    future-skew-ms: 5000
+  lateness:
+    max-ms: 600000
+  stale:
+    signal-lost-ms: 300000
+    tombstone-ms: 600000
+  ctx:
+    retention-ms: 1800000
+    callsign-carry-ms: 600000
+  punctuate:
+    interval-ms: 30000
+  geofence:
+    enter-km: 15
+    exit-km: 20
+    alt-max-ft: 10000
+  takeoff-airport-match-km: 10
+  landing-airport-match-km: 10
+  phase:
+    climb-fpm: 500
+    descent-fpm: -500
+    cruise-alt-ft: 18000
+  event:
+    rapid-descent-fpm: -6000
+  static:
+    airports-csv: ../infra/data/airports.csv
