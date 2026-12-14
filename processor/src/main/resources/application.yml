@@ -2,7 +2,7 @@ spring:
   application:
     name: scope1090-processor
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
     streams:
       application-id: track-processor
       state-dir: ./build/streams-state
