@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import java.time.Clock;
 import java.util.List;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.MockConsumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.support.Acknowledgment;
 import org.teamerum.api.TestStates;
@@ -15,9 +17,10 @@ import org.teamerum.common.model.Topics;
 
 class StateListenerTest {
 
-    private final LiveIndex index = new LiveIndex();
+    private final LiveIndex index = new LiveIndex(Clock.systemUTC());
     private final StateListener listener = new StateListener(index);
     private final Acknowledgment ack = mock(Acknowledgment.class);
+    private final MockConsumer<String, String> consumer = new MockConsumer<>("earliest");
 
     @Test
     void 상태를_반영하고_tombstone은_지운_뒤_ack한다() {
@@ -44,7 +47,7 @@ class StateListenerTest {
 
     @SafeVarargs
     private void receive(ConsumerRecord<String, String>... records) {
-        listener.onMessage(List.of(records), ack);
+        listener.onMessage(List.of(records), ack, consumer);
     }
 
     private static ConsumerRecord<String, String> record(String key, String value) {

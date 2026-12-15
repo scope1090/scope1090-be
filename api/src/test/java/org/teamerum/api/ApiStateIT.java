@@ -2,6 +2,11 @@ package org.teamerum.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -12,12 +17,11 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.teamerum.api.live.LiveIndex;
 import org.teamerum.common.Json;
 import org.teamerum.common.model.Topics;
 import org.testcontainers.junit.jupiter.Container;
@@ -25,7 +29,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext
 class ApiStateIT {
 
@@ -45,14 +49,22 @@ class ApiStateIT {
         registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
     }
 
-    @Autowired LiveIndex index;
+    @LocalServerPort int port;
 
     @Test
-    void 시작_전_상태를_복원하고_이후_상태를_반영한_뒤_오프셋을_커밋한다() {
-        await(() -> index.count() == 1 && Long.valueOf(6_000).equals(index.streamNowMs()));
+    void 시작_전_상태를_복원한_뒤_준비되고_status에_보인다() {
+        await(() -> get("/actuator/health/readiness").statusCode() == 200);
+
+        var status = Json.mapper().readTree(get("/api/v1/status").body());
+        assertThat(status.get("ready").asBoolean()).isTrue();
+        assertThat(status.get("count").asInt()).isEqualTo(1);
+        assertThat(status.get("stream_now_ms").asLong()).isEqualTo(6_000);
+        assertThat(status.get("last_state_elapsed_ms").asLong()).isNotNegative();
 
         send("71be03", json("71be03", 7_000));
-        await(() -> index.count() == 2);
+        await(() -> get("/api/v1/status").body().contains("\"count\":2"));
+
+        assertThat(get("/actuator/prometheus").statusCode()).isEqualTo(200);
         await(() -> committed() == 4);
     }
 
@@ -73,6 +85,16 @@ class ApiStateIT {
             }
             return total;
         } catch (InterruptedException | ExecutionException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private HttpResponse<String> get(String path) {
+        try (var client = HttpClient.newHttpClient()) {
+            return client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        } catch (IOException | InterruptedException e) {
             throw new IllegalStateException(e);
         }
     }
