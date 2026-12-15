@@ -123,3 +123,14 @@
 - **검토한 대안**: `JdbcTemplate`.
 - **알려진 한계**: `mybatis-spring-boot-starter` 4.1.0의 공식 지원 범위는 Spring Boot 4.1이며, 4.2.0에서는 통합 테스트 통과로만 확인했다. 앱 전용 DB 계정은 아직 없다.
 - **영향**: sink(MySQL 어댑터, 설정), docs(SPEC 2, 9.4.2, 10장). `common/model`, 토픽, API, DB 스키마 변경 없음.
+
+## D25. api는 읽을 수 없는 상태 메시지를 DLQ로 보내지 않고 로그만 남긴다 (2026-12-15)
+- **결정**: api가 `aircraft.state`에서 반영할 수 없는 레코드(해석할 수 없는 값, 값이 `null` 문자열, key가 없는 레코드, key와 `icao24`가 다른 레코드)를 만나면 사유, partition, offset, key를 로그로 남기고 건너뛴다. `aircraft.dlq`에는 보내지 않는다. CONVENTIONS §3의 DLQ 규칙에 대한 api의 예외다.
+- **이유**: api는 인스턴스마다 다른 그룹으로 시작할 때마다 `aircraft.state`를 처음부터 읽어, DLQ로 보내면 같은 레코드가 재시작과 인스턴스 수만큼 중복으로 쌓인다. 같은 토픽을 읽는 sink-redis가 해석할 수 없는 메시지를 DLQ에 남긴다(D23).
+- **알려진 한계**: 건너뛴 메시지는 api 로그에만 남는다. sink-redis가 실행되지 않으면 DLQ에 남지 않는다.
+- **영향**: api(상태 리스너), docs(SPEC 9.5.1). `common/model`, 토픽, API 변경 없음.
+
+## D26. GET /api/v1/status의 응답 필드와 준비 전 응답 (2026-12-15)
+- **결정**: (1) 응답 필드는 `ready`, `stream_now_ms`, `count`, `last_state_elapsed_ms`다. (2) 상태 복원 전에도 200으로 응답하고 `ready`는 `false`다. (3) 값이 아직 없는 `stream_now_ms`, `last_state_elapsed_ms`는 생략한다.
+- **이유**: `/status`는 파이프라인 상태를 확인하는 용도라 준비 전에도 상태를 볼 수 있어야 한다. null 필드 생략은 메시지 형식(SPEC 5장 JSON 규칙)과 같다.
+- **영향**: api(status 응답), 프론트(`scope1090-fe`), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.

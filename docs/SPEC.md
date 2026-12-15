@@ -29,6 +29,7 @@
 | 2.5 | 2026-12-14 | `on_ground` 추정은 조건을 만족할 때만 true로 하고 그 외에는 비워 둠, phase에서 값이 없을 때의 처리(D22). 9.3.3, 9.3.5 반영 |
 | 2.6 | 2026-12-14 | sink-redis의 처리 불가 메시지의 DLQ 발행·재시도 규칙과 GEO 생략 조건(D23). 6.4, 7.1, 9.4.1, 9.4.4 반영 |
 | 2.7 | 2026-12-15 | MySQL 접근을 MyBatis로 하고 DB 접속 정보를 `application-local.yml`에 둠(D24). 2, 9.4.2, 10장 반영 |
+| 2.8 | 2026-12-15 | api가 반영할 수 없는 상태 메시지는 로그만 남김(D25), /status 응답 필드(D26). 9.5.1, 9.5.2 반영 |
 
 ---
 
@@ -694,6 +695,7 @@ return 1
 - `server.address=127.0.0.1`(로컬 전용), 포트 8080. 정적 파일 `src/main/resources/static/index.html`.
 - 스타트업 시 `aircraft.state`를 **earliest부터** 읽어 메모리 인덱스(`LiveIndex`)를 구축한다. 최신 오프셋까지 따라잡기 전에는 `/actuator/health/readiness`가
   DOWN, WebSocket 구독은 거부(`NOT_READY`).
+- 반영할 수 없는 레코드는 로그를 남기고 건너뛰며 DLQ로 보내지 않는다(D25).
 - REST의 bbox 조회는 **Redis**를, WebSocket은 **메모리 인덱스**를 사용한다(읽기 경로 역할 분리).
 - `stream_now_ms` = 지금까지 본 최대 `ts_ingest_ms`.
 
@@ -801,7 +803,7 @@ return 1
 - 응답: 구역 내 현재 항공기(메모리 인덱스, 반경 `geofence.enter-km`), 최근 `TAKEOFF`/`LANDING` 이벤트 목록(해당 공항 `airport_icao`), 집계 건수. 공항
   좌표는 `AirportIndex`.
 
-**7) `GET /api/v1/status`** 파이프라인 상태: `stream_now_ms`, 추적 항공기 수, 마지막 상태 수신 후 경과(벽시계), 인덱스 준비 여부.
+**7) `GET /api/v1/status`** 파이프라인 상태: `ready`(인덱스 준비 여부), `stream_now_ms`, `count`(추적 항공기 수), `last_state_elapsed_ms`(마지막 상태 수신 후 경과, 벽시계). 준비 전에도 200이며, 값이 없는 필드는 생략한다(D26).
 
 운영: `/actuator/health`, `/actuator/prometheus`.
 
