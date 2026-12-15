@@ -2,17 +2,23 @@ package org.teamerum.api.live;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.teamerum.api.TestStates;
 
 class LiveIndexTest {
 
-    private final LiveIndex index = new LiveIndex();
+    private final MutableClock clock = new MutableClock();
+    private final LiveIndex index = new LiveIndex(clock);
 
     @Test
     void 처음에는_비어_있고_기준_시각이_없다() {
+        assertThat(index.ready()).isFalse();
         assertThat(index.count()).isZero();
         assertThat(index.streamNowMs()).isNull();
+        assertThat(index.lastStateElapsedMs()).isNull();
     }
 
     @Test
@@ -34,5 +40,34 @@ class LiveIndexTest {
         index.remove("71be01");
 
         assertThat(index.streamNowMs()).isEqualTo(5_000L);
+    }
+
+    @Test
+    void 마지막_수신_후_경과는_벽시계로_잰다() {
+        index.apply(TestStates.state("71be01", 1_000));
+        clock.now += 700;
+        assertThat(index.lastStateElapsedMs()).isEqualTo(700L);
+
+        index.remove("71be01");
+        assertThat(index.lastStateElapsedMs()).isZero();
+    }
+
+    private static final class MutableClock extends Clock {
+        long now = 1_000_000;
+
+        @Override
+        public Instant instant() {
+            return Instant.ofEpochMilli(now);
+        }
+
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
     }
 }

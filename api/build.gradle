@@ -8,6 +8,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-kafka'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation libs.springdoc.webmvc.ui
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

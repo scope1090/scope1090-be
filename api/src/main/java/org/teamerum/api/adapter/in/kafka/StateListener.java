@@ -1,10 +1,13 @@
 package org.teamerum.api.adapter.in.kafka;
 
 import java.util.List;
+import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.event.ListenerContainerIdleEvent;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 import org.teamerum.api.live.LiveIndex;
@@ -19,6 +22,7 @@ public class StateListener {
     private static final Logger log = LoggerFactory.getLogger(StateListener.class);
 
     private final LiveIndex index;
+    private final CatchUpTracker catchUp = new CatchUpTracker();
 
     public StateListener(LiveIndex index) {
         this.index = index;
@@ -32,9 +36,21 @@ public class StateListener {
             groupId =
                     "#{T(org.teamerum.common.model.Topics)"
                             + ".apiStateGroup(T(java.util.UUID).randomUUID().toString())}")
-    public void onMessage(List<ConsumerRecord<String, String>> records, Acknowledgment ack) {
+    public void onMessage(
+            List<ConsumerRecord<String, String>> records,
+            Acknowledgment ack,
+            Consumer<?, ?> consumer) {
         records.forEach(this::apply);
         ack.acknowledge();
+        updateReadiness(consumer);
+    }
+
+    // 빈 토픽처럼 record가 오지 않는 경우의 준비 판정
+    @EventListener
+    public void onIdle(ListenerContainerIdleEvent event) {
+        if (event.getListenerId().startsWith(ID)) {
+            updateReadiness(event.getConsumer());
+        }
     }
 
     private void apply(ConsumerRecord<String, String> record) {
@@ -67,5 +83,12 @@ public class StateListener {
                 record.partition(),
                 record.offset(),
                 record.key());
+    }
+
+    private void updateReadiness(Consumer<?, ?> consumer) {
+        if (!index.ready() && catchUp.caughtUp(consumer)) {
+            index.markReady();
+            log.info("상태 토픽 복원 완료: aircraft={}", index.count());
+        }
     }
 }
