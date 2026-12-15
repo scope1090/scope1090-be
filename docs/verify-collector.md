@@ -22,10 +22,12 @@ cd ..
 ```bash
 MSYS_NO_PATHCONV=1 docker exec scope1090-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server kafka:9092 --topic aircraft.raw --from-beginning --max-messages 3 \
-  --property print.key=true
+  --property print.key=true --property print.headers=true
 ```
 - 각 줄은 `키<탭>값`이다. 키는 `icao24`이고 값 안의 `icao24`와 같아야 한다.
 - 값은 SPEC 6.1의 JSON이다(snake_case, 값이 없는 필드는 키가 빠짐, `source=adsb_fi`).
+- 각 줄 앞에 헤더가 `emit_wall_ms:<13자리 epoch ms>,schema_version:1`로 붙는다. `emit_wall_ms`는 발행 시점 벽시계라 같은 레코드의 `ts_ingest_ms`보다 크거나 같다.
+- 헤더가 `NO_HEADERS`로 나오면 헤더를 붙이는 변경(#55) 이전에 발행된 레코드다. 새로 발행되는 레코드로 확인한다.
 
 확인 결과(2026-12-14):
 ```
