@@ -30,6 +30,7 @@
 | 2.6 | 2026-12-14 | sink-redis의 처리 불가 메시지의 DLQ 발행·재시도 규칙과 GEO 생략 조건(D23). 6.4, 7.1, 9.4.1, 9.4.4 반영 |
 | 2.7 | 2026-12-15 | MySQL 접근을 MyBatis로 하고 DB 접속 정보를 `application-local.yml`에 둠(D24). 2, 9.4.2, 10장 반영 |
 | 2.8 | 2026-12-15 | api가 반영할 수 없는 상태 메시지는 로그만 남김(D25), /status 응답 필드(D26). 9.5.1, 9.5.2 반영 |
+| 2.9 | 2026-12-16 | 항공기 조회 REST 1·2의 조회 방식, 응답, 오류 규칙(D27). 9.5.2 반영 |
 
 ---
 
@@ -726,8 +727,10 @@ return 1
 **1) `GET /api/v1/aircraft`** 영역 내 현재 항공기
 
 - 쿼리: `min_lat, min_lon, max_lat, max_lon`(필수), `min_alt_ft`(선택), `limit`(기본 1000, 최대 5000)
-- 구현: Redis `GEOSEARCH geo:aircraft FROMLONLAT {cx} {cy} BYBOX {w} {h} km ASC COUNT {limit}` → 결과 icao24를
-  파이프라인으로 `HGETALL` → 정확한 bbox/고도로 재필터. 날짜변경선(`min_lon > max_lon`)은 두 영역으로 나눠 조회 후 합친다.
+- 구현: Redis `GEOSEARCH geo:aircraft FROMLONLAT {cx} {cy} BYBOX {w} {h} km`(`{w}`, `{h}`는 bbox 전체를 덮는 크기, `COUNT` 없음) → 결과 icao24를
+  파이프라인으로 `HGETALL` → 정확한 bbox/고도로 재필터 → bbox 중심에서 가까운 순으로 `limit`건. 날짜변경선(`min_lon > max_lon`)은 두 영역으로 나눠 조회 후 합친다.
+- `truncated`는 조건에 맞는 건수가 `limit`을 넘으면 `true`, `count`는 응답에 담은 건수다.
+- `min_alt_ft`는 `alt_baro_ft`와 비교하며, 지정하면(0 포함) `alt_baro_ft`가 없는 항공기는 제외한다. WebSocket 구독도 같다.
 
 ```json
 {
@@ -755,7 +758,12 @@ return 1
 }
 ```
 
-**2) `GET /api/v1/aircraft/{icao24}`** 상세 = 현재 상태(Redis). 없으면 404.
+**2) `GET /api/v1/aircraft/{icao24}`** 상세 = 현재 상태(Redis). 감싸지 않은 `AircraftView` 1건. 없으면 404.
+
+1), 2) 공통 (D27):
+- 상태 복원 전이거나 `stream_now_ms`가 없으면 503 `NOT_READY`, Redis 조회 실패는 503 `UPSTREAM_UNAVAILABLE`.
+- 필수 좌표 누락, 숫자가 아닌 값, 범위 밖 좌표, 범위 밖 `limit`, 형식이 틀린 `icao24`는 400 `INVALID_PARAMETER`. `min_lat > max_lat`는 400 `INVALID_BBOX`.
+- `age_sec`은 초 단위 정수(소수 버림)이며 음수면 0.
 
 **3) `GET /api/v1/aircraft/{icao24}/track`** 항적
 

@@ -134,3 +134,16 @@
 - **결정**: (1) 응답 필드는 `ready`, `stream_now_ms`, `count`, `last_state_elapsed_ms`다. (2) 상태 복원 전에도 200으로 응답하고 `ready`는 `false`다. (3) 값이 아직 없는 `stream_now_ms`, `last_state_elapsed_ms`는 생략한다.
 - **이유**: `/status`는 파이프라인 상태를 확인하는 용도라 준비 전에도 상태를 볼 수 있어야 한다. null 필드 생략은 메시지 형식(SPEC 5장 JSON 규칙)과 같다.
 - **영향**: api(status 응답), 프론트(`scope1090-fe`), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.
+
+## D27. 항공기 조회 REST 1·2의 응답과 오류 규칙 (2026-12-16)
+- **결정**:
+  (1) `GET /api/v1/aircraft/{icao24}`는 감싸지 않은 `AircraftView` 1건을 반환한다.
+  (2) `GET /api/v1/aircraft`는 `GEOSEARCH`에 `COUNT`를 두지 않고, bbox와 고도로 재필터한 뒤 bbox 중심에서 가까운 순으로 `limit`건을 반환한다. `truncated`는 조건에 맞는 건수가 `limit`을 넘으면 `true`이고, `count`는 응답에 담은 건수다.
+  (3) `min_alt_ft`는 `alt_baro_ft`와 비교한다. 값을 지정하면(0 포함) `alt_baro_ft`가 없는 항공기는 지상 항공기를 포함해 제외한다. WebSocket 구독의 `min_alt_ft`에도 같은 규칙을 적용한다.
+  (4) 상태 복원 전이거나 `stream_now_ms`가 아직 없으면 두 API는 503 `NOT_READY`로 응답한다. `/status`(D26)와 `/actuator`는 대상이 아니다.
+  (5) Redis 조회에 실패하면 503 `UPSTREAM_UNAVAILABLE`로 응답한다.
+  (6) 필수 좌표 누락, 숫자가 아닌 값, 범위를 벗어난 좌표, 1 미만이거나 5000을 넘는 `limit`, `^[0-9a-f]{6}$`에 맞지 않는 `icao24`는 400 `INVALID_PARAMETER`다. `min_lat > max_lat`는 400 `INVALID_BBOX`다. `min_lon > max_lon`은 날짜변경선을 넘는 bbox로 처리한다.
+  (7) `age_sec`은 초 단위 정수로 소수는 버리고, 음수면 0으로 한다.
+- **이유**: `COUNT`는 재필터 전에 결과를 자른다. 중심 근처 저고도 3대와 먼 곳 고고도 1대에 `COUNT 3`, `min_alt_ft=10000`으로 조회하면 조건에 맞는 1대가 있어도 0대가 나온다(Redis 7.4.12에서 확인). `age_sec`, `stale`은 `stream_now_ms`로 계산하므로 이 값이 없으면 응답을 만들 수 없다. sink가 Redis를 쓰는 시점이 api가 상태를 소비하는 시점보다 빠를 수 있어 `age_sec`이 음수가 될 수 있다.
+- **알려진 한계**: 영역 안 후보를 모두 읽으므로 넓은 bbox는 조회량이 커진다. `aircraft.state`가 비어 있으면 readiness가 UP이어도 두 API는 503이다. 잘릴 때 남기는 기준이 REST(중심에서 가까운 순)와 WebSocket(icao24 사전순)에서 다르다.
+- **영향**: api(REST 1·2, WebSocket의 `min_alt_ft`), 프론트(`scope1090-fe` 목 서버와 일부 다름), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.
