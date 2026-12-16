@@ -147,3 +147,15 @@
 - **이유**: `COUNT`는 재필터 전에 결과를 자른다. 중심 근처 저고도 3대와 먼 곳 고고도 1대에 `COUNT 3`, `min_alt_ft=10000`으로 조회하면 조건에 맞는 1대가 있어도 0대가 나온다(Redis 7.4.12에서 확인). `age_sec`, `stale`은 `stream_now_ms`로 계산하므로 이 값이 없으면 응답을 만들 수 없다. sink가 Redis를 쓰는 시점이 api가 상태를 소비하는 시점보다 빠를 수 있어 `age_sec`이 음수가 될 수 있다.
 - **알려진 한계**: 영역 안 후보를 모두 읽으므로 넓은 bbox는 조회량이 커진다. `aircraft.state`가 비어 있으면 readiness가 UP이어도 두 API는 503이다. 잘릴 때 남기는 기준이 REST(중심에서 가까운 순)와 WebSocket(icao24 사전순)에서 다르다.
 - **영향**: api(REST 1·2, WebSocket의 `min_alt_ft`), 프론트(`scope1090-fe` 목 서버와 일부 다름), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.
+
+## D28. WebSocket 구독의 상한 처리와 오류 규칙 (2026-12-16)
+- **결정**:
+  (1) `max_results`는 `snapshot` 이후의 `delta`에도 적용한다. 세션이 보고 있는 항공기 수가 `max_results`이면 새 항공기를 추가하지 않고, 이미 보고 있는 항공기의 갱신과 제거는 계속 보낸다. 자리가 나면 조건에 맞는 항공기가 다음에 갱신될 때 추가한다.
+  (2) 상태 복원 전이거나 `stream_now_ms`가 아직 없으면 `subscribe`에 `NOT_READY`로 응답한다.
+  (3) bbox 누락, 숫자가 아닌 좌표, 범위를 벗어난 좌표, `min_lat > max_lat`는 `INVALID_BBOX`다. `min_lon > max_lon`은 날짜변경선을 넘는 bbox로 처리한다.
+  (4) 1 미만이거나 3000을 넘는 `max_results`, 정수가 아닌 `min_alt_ft`, 해석할 수 없는 메시지, 알 수 없는 `type`은 `INVALID_PARAMETER`다. `max_results` 생략은 2000, `min_alt_ft` 생략 또는 null은 고도 필터 없음이다.
+  (5) `error`를 보낼 때 연결과 기존 구독은 유지한다.
+  (6) `unsubscribe`에는 응답하지 않는다. `seq`는 재구독하거나 구독을 해제해도 초기화하지 않는다.
+- **이유**: `delta`에 상한이 없으면 구독 후 시간이 지나면서 `max_results`를 넘을 수 있다. 매번 사전순 상위를 다시 고르는 방식은 상한 밖 항공기까지 추적해야 하고 보이던 항공기가 교체된다. `age_sec`, `stale`은 `stream_now_ms`로 계산한다(D27과 같음).
+- **알려진 한계**: `snapshot` 이후 보이는 집합은 icao24 사전순 상위와 달라질 수 있다. `delta`에는 `truncated`가 없어 `snapshot` 이후에 상한에 도달한 것은 클라이언트가 알 수 없다. bbox의 좌표 오류 코드는 WebSocket(`INVALID_BBOX`)과 REST(`INVALID_PARAMETER`, D27)가 다르다.
+- **영향**: api(WebSocket), 프론트(`scope1090-fe` 목 서버와 일부 다름), docs(SPEC 9.5.3). `common/model`, 토픽 변경 없음.
