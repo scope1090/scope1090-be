@@ -31,6 +31,7 @@
 | 2.7 | 2026-12-15 | MySQL 접근을 MyBatis로 하고 DB 접속 정보를 `application-local.yml`에 둠(D24). 2, 9.4.2, 10장 반영 |
 | 2.8 | 2026-12-15 | api가 반영할 수 없는 상태 메시지는 로그만 남김(D25), /status 응답 필드(D26). 9.5.1, 9.5.2 반영 |
 | 2.9 | 2026-12-16 | 항공기 조회 REST 1·2의 조회 방식, 응답, 오류 규칙(D27). 9.5.2 반영 |
+| 2.10 | 2026-12-16 | WebSocket 구독의 상한 처리와 오류 규칙(D28). 9.5.3 반영 |
 
 ---
 
@@ -840,7 +841,9 @@ return 1
 ```
 
 - `subscribe`는 이전 구독을 **교체**한다. `max_results` 기본 2000, 상한 3000.
-- bbox 검증 실패 시 `error`(`INVALID_BBOX`)를 보내고 구독을 유지한다.
+- bbox 검증 실패(누락, 숫자가 아닌 좌표, 범위 밖 좌표, `min_lat > max_lat`) 시 `INVALID_BBOX`, 범위 밖 `max_results`, 정수가 아닌 `min_alt_ft`, 해석할 수 없는 메시지, 알 수 없는 `type`은 `INVALID_PARAMETER`(D28).
+- 상태 복원 전이거나 `stream_now_ms`가 없으면 `subscribe`에 `NOT_READY`.
+- `error`를 보낼 때 연결과 기존 구독은 유지한다. `unsubscribe`에는 응답하지 않는다.
 
 **서버 → 클라이언트**
 
@@ -876,7 +879,7 @@ return 1
 ```
 
 - `subscribe` 직후 `snapshot` 1회. 이후 **1초마다**(`api.ws.flush-interval-ms=1000`) 변경이 있을 때만 `delta`를 보낸다.
-- `seq`는 세션 내 단조 증가. 클라이언트는 갭을 감지하면 재구독한다.
+- `seq`는 세션 내 단조 증가하며 재구독하거나 구독을 해제해도 초기화하지 않는다. 클라이언트는 갭을 감지하면 재구독한다.
 
 **서버 구현 규칙**
 
@@ -887,7 +890,8 @@ return 1
   비포함이고 `visible`에 있으면 `pending remove` + `visible 제거`. tombstone이면 `visible` 보유 세션에 remove.
 - 같은 항공기의 pending 변경은 **마지막 값만** 유지(자연스러운 합치기)한다.
 - 느린 클라이언트: 송신 큐가 5초 이상 막히면 세션을 종료한다(`api_ws_slow_closed_total`).
-- `max_results` 초과 시 `truncated=true`. 선택 기준은 icao24 사전순으로 고정한다(결정적).
+- `snapshot`은 `max_results` 초과 시 `truncated=true`. 선택 기준은 icao24 사전순으로 고정한다(결정적).
+- `delta`: `visible`이 `max_results`이면 새 항공기를 추가하지 않는다. `visible`에 있는 항공기의 upsert와 remove는 계속 보낸다(D28).
 - 인스턴스 ID는 시작 시 UUID로 생성해 컨슈머 그룹 ID에 사용한다.
 
 #### 9.5.4 정적 페이지 `index.html` (프론트 자동 생성 지침)
