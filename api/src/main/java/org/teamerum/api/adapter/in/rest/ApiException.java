@@ -1,0 +1,45 @@
+package org.teamerum.api.adapter.in.rest;
+
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+
+class ApiException extends RuntimeException {
+
+    private final HttpStatus status;
+    private final String code;
+    private final Map<String, String> details;
+
+    private ApiException(
+            HttpStatus status, String code, String message, Map<String, String> details) {
+        super(message);
+        this.status = status;
+        this.code = code;
+        this.details = details;
+    }
+
+    static ApiException invalidParameter(String param, String message) {
+        return new ApiException(
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", message, Map.of("param", param));
+    }
+
+    static ApiException notFound(String message) {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message, null);
+    }
+
+    static ApiException notReady() {
+        return new ApiException(
+                HttpStatus.SERVICE_UNAVAILABLE, "NOT_READY", "index warming up", null);
+    }
+
+    HttpStatus status() {
+        return status;
+    }
+
+    String code() {
+        return code;
+    }
+
+    Map<String, String> details() {
+        return details;
+    }
+}
