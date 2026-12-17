@@ -41,7 +41,10 @@ public class RedisAircraftReader implements AircraftReader {
         } catch (DataAccessException e) {
             throw new AircraftStoreUnavailableException(e);
         }
-        return fields.isEmpty() ? Optional.empty() : Optional.of(restore(icao24, fields));
+        if (fields.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(restore(icao24, fields));
     }
 
     /** 문자열 해시를 상태로 복원. 원시 타입 필드의 기본값 대체를 막기 위한 필수 키 선검사 */
@@ -58,7 +61,11 @@ public class RedisAircraftReader implements AircraftReader {
         }
         Map<String, Object> typed = new HashMap<>(fields);
         String flags = fields.getOrDefault("flags", "");
-        typed.put("flags", flags.isEmpty() ? List.of() : List.of(flags.split(",")));
+        List<String> flagNames = List.of();
+        if (!flags.isEmpty()) {
+            flagNames = List.of(flags.split(","));
+        }
+        typed.put("flags", flagNames);
         try {
             return Json.mapper().convertValue(typed, AircraftState.class);
         } catch (RuntimeException e) {

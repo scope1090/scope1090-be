@@ -15,7 +15,10 @@ public record AircraftView(
 
     public static AircraftView of(AircraftState state, long streamNowMs) {
         long ageSec = Math.max(0, (streamNowMs - state.tsEventMs()) / 1000);
-        Quality quality = state.flags().isEmpty() ? Quality.OK : Quality.SUSPECT;
+        Quality quality = Quality.OK;
+        if (!state.flags().isEmpty()) {
+            quality = Quality.SUSPECT;
+        }
         return new AircraftView(state, ageSec, ageSec > STALE_AFTER_SEC, quality);
     }
 }
