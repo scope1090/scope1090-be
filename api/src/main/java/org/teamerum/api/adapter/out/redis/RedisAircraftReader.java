@@ -11,7 +11,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.geo.Metrics;
+import org.springframework.data.redis.connection.DataType;
 import org.springframework.data.redis.connection.RedisGeoCommands;
+import org.springframework.data.redis.connection.RedisPipelineException;
 import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -65,6 +67,7 @@ public class RedisAircraftReader implements AircraftReader {
     public List<AircraftState> findIn(Bbox bbox) {
         Set<String> ids = new LinkedHashSet<>();
         List<Object> hashes;
+        int corrupt = 0;
         try {
             for (SearchBox box : SearchBox.covering(bbox)) {
                 ids.addAll(search(box));
@@ -72,12 +75,22 @@ public class RedisAircraftReader implements AircraftReader {
             if (ids.isEmpty()) {
                 return List.of();
             }
-            hashes = readAll(ids);
+            try {
+                hashes = readAll(ids);
+            } catch (RedisPipelineException e) {
+                List<String> nonHash = nonHashKeys(ids);
+                if (nonHash.isEmpty()) {
+                    throw e;
+                }
+                log.error("항공기 상태 키의 타입 오류로 목록에서 제외: icao24={}", nonHash);
+                corrupt = nonHash.size();
+                nonHash.forEach(ids::remove);
+                hashes = ids.isEmpty() ? List.of() : readAll(ids);
+            }
         } catch (DataAccessException e) {
             throw new AircraftStoreUnavailableException(e);
         }
         List<AircraftState> states = new ArrayList<>();
-        int corrupt = 0;
         int i = 0;
         for (String icao24 : ids) {
             @SuppressWarnings("unchecked")
@@ -124,6 +137,29 @@ public class RedisAircraftReader implements AircraftReader {
                         return null;
                     }
                 });
+    }
+
+    private List<String> nonHashKeys(Set<String> ids) {
+        List<Object> types =
+                redis.executePipelined(
+                        new SessionCallback<Object>() {
+                            @Override
+                            @SuppressWarnings("unchecked")
+                            public <K, V> Object execute(RedisOperations<K, V> operations) {
+                                var keys = (RedisOperations<String, String>) operations;
+                                ids.forEach(icao24 -> keys.type(STATE_KEY_PREFIX + icao24));
+                                return null;
+                            }
+                        });
+        List<String> nonHash = new ArrayList<>();
+        int i = 0;
+        for (String icao24 : ids) {
+            Object type = types.get(i++);
+            if (type != DataType.HASH && type != DataType.NONE) {
+                nonHash.add(icao24);
+            }
+        }
+        return nonHash;
     }
 
     /** 문자열 해시를 상태로 복원. 원시 타입 필드의 기본값 대체를 막기 위한 필수 키 선검사 */

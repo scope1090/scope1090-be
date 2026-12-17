@@ -138,6 +138,28 @@ class RedisAircraftAreaReaderIT {
     }
 
     @Test
+    void 해시가_아닌_키가_섞여도_나머지를_반환한다() {
+        put("71be01", 37.5, 126.5);
+        put("71be02", 36.5, 127.5);
+        redis.delete("ac:71be02");
+        redis.opsForValue().set("ac:71be02", "oops");
+
+        assertThat(reader.findIn(KOREA))
+                .extracting(AircraftState::icao24)
+                .containsExactly("71be01");
+    }
+
+    @Test
+    void 전부_해시가_아닌_키면_복원_실패다() {
+        put("71be01", 37.5, 126.5);
+        redis.delete("ac:71be01");
+        redis.opsForValue().set("ac:71be01", "oops");
+
+        assertThatThrownBy(() -> reader.findIn(KOREA))
+                .isInstanceOf(CorruptAircraftStateException.class);
+    }
+
+    @Test
     void Redis에_연결할_수_없으면_조회_불가다() {
         var unreachable = factory("127.0.0.1", 1);
         try {
