@@ -46,8 +46,14 @@ class AircraftController {
             @RequestParam(name = "min_alt_ft", required = false) String minAltFt,
             @RequestParam(name = "limit", required = false) String limit) {
         Bbox bbox = bbox(minLat, minLon, maxLat, maxLon);
-        Integer minAlt = minAltFt == null ? null : integer("min_alt_ft", minAltFt);
-        int max = limit == null ? DEFAULT_LIMIT : integer("limit", limit);
+        Integer minAlt = null;
+        if (minAltFt != null) {
+            minAlt = integer("min_alt_ft", minAltFt);
+        }
+        int max = DEFAULT_LIMIT;
+        if (limit != null) {
+            max = integer("limit", limit);
+        }
         if (max < 1 || max > MAX_LIMIT) {
             throw ApiException.invalidParameter(
                     "limit", "limit must be between 1 and " + MAX_LIMIT);

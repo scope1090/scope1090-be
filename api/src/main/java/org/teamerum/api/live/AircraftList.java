@@ -48,6 +48,9 @@ public record AircraftList(
             return (bbox.minLon() + bbox.maxLon()) / 2;
         }
         double center = (bbox.minLon() + bbox.maxLon() + 360) / 2;
-        return center > 180 ? center - 360 : center;
+        if (center > 180) {
+            return center - 360;
+        }
+        return center;
     }
 }

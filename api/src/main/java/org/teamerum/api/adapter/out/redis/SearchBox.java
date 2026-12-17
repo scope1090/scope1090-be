@@ -26,8 +26,10 @@ record SearchBox(double lon, double lat, double widthKm, double heightKm) {
 
     private static SearchBox of(double south, double north, double west, double east) {
         // 경도 1도의 길이는 적도에 가까울수록 길어서, 가장 넓은 변 기준
-        double widestLat =
-                south <= 0 && north >= 0 ? 0 : Math.min(Math.abs(south), Math.abs(north));
+        double widestLat = 0;
+        if (south > 0 || north < 0) {
+            widestLat = Math.min(Math.abs(south), Math.abs(north));
+        }
         double width = (east - west) * KM_PER_DEGREE * Math.cos(Math.toRadians(widestLat));
         double height = (north - south) * KM_PER_DEGREE;
         return new SearchBox(

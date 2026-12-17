@@ -85,7 +85,10 @@ public class RedisAircraftReader implements AircraftReader {
                 log.error("항공기 상태 키의 타입 오류로 목록에서 제외: icao24={}", nonHash);
                 corrupt = nonHash.size();
                 nonHash.forEach(ids::remove);
-                hashes = ids.isEmpty() ? List.of() : readAll(ids);
+                hashes = List.of();
+                if (!ids.isEmpty()) {
+                    hashes = readAll(ids);
+                }
             }
         } catch (DataAccessException e) {
             throw new AircraftStoreUnavailableException(e);
