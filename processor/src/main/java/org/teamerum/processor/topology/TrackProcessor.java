@@ -30,6 +30,7 @@ import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.domain.CorrectionResult;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.CtxLifecycle;
+import org.teamerum.processor.domain.IdentityCarry;
 import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.Rejection;
@@ -44,6 +45,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
     private final ReportValidator validator;
     private final OrderRule orderRule;
     private final TeleportRule teleportRule;
+    private final IdentityCarry identityCarry;
     private final CorrectionRule correctionRule;
     private final PhaseClassifier phaseClassifier;
     private final TrackProcessorMetrics metrics;
@@ -59,6 +61,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
             ReportValidator validator,
             OrderRule orderRule,
             TeleportRule teleportRule,
+            IdentityCarry identityCarry,
             CorrectionRule correctionRule,
             PhaseClassifier phaseClassifier,
             CtxLifecycle lifecycle,
@@ -67,6 +70,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
         this.validator = validator;
         this.orderRule = orderRule;
         this.teleportRule = teleportRule;
+        this.identityCarry = identityCarry;
         this.correctionRule = correctionRule;
         this.phaseClassifier = phaseClassifier;
         this.lifecycle = lifecycle;
@@ -141,6 +145,11 @@ public final class TrackProcessor implements Processor<String, String, String, S
 
         CorrectionResult corrected = correctionRule.apply(report);
         Phase phase = phaseClassifier.classify(corrected.report());
+        IdentityCarry.Result identity =
+                identityCarry.apply(
+                        previous, report.callsign(), report.registration(), report.tsEventMs());
+        AircraftReport identified =
+                withIdentity(corrected.report(), identity.callsign(), identity.registration());
 
         TrackContext.Builder next =
                 previous == null
@@ -157,6 +166,9 @@ public final class TrackProcessor implements Processor<String, String, String, S
                         .lastSeenStreamMs(context.currentStreamTimeMs())
                         .signalLostEmitted(false)
                         .tombstoneEmitted(false)
+                        .lastCallsign(identity.lastCallsign())
+                        .lastCallsignTsMs(identity.lastCallsignTsMs())
+                        .lastRegistration(identity.lastRegistration())
                         .build();
         store.put(key, TrackContextCodec.serialize(updated));
 
@@ -166,10 +178,31 @@ public final class TrackProcessor implements Processor<String, String, String, S
             flags.add(StateFlag.POS_RESET);
         }
         AircraftState state =
-                AircraftState.of(
-                        corrected.report(), updated.firstSeenMs(), phase, List.copyOf(flags));
+                AircraftState.of(identified, updated.firstSeenMs(), phase, List.copyOf(flags));
         forward(record, key, state.withLate(false), TopologyConfig.SINK_CLEAN);
         forward(record, key, state, TopologyConfig.SINK_STATE);
+    }
+
+    private static AircraftReport withIdentity(
+            AircraftReport r, String callsign, String registration) {
+        return new AircraftReport(
+                r.schemaVersion(),
+                r.icao24(),
+                callsign,
+                registration,
+                r.lat(),
+                r.lon(),
+                r.altBaroFt(),
+                r.altGeomFt(),
+                r.gsKt(),
+                r.trackDeg(),
+                r.vrateFpm(),
+                r.onGround(),
+                r.squawk(),
+                r.tsEventMs(),
+                r.tsIngestMs(),
+                r.source(),
+                r.sigType());
     }
 
     private void rejectTeleport(

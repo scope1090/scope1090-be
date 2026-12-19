@@ -489,7 +489,13 @@ class TrackProcessorTest {
     @Test
     void 늦은_점은_순간이동_검사를_거치지_않는다() {
         send(nearAt(37.5, 60_000));
-        send(jumpAt(0));
+        send(
+                base().lat(41.5)
+                        .tsEventMs(EVENT_MS)
+                        .tsIngestMs(INGEST_MS + 61_000)
+                        .altBaroFt(10000)
+                        .onGround(false)
+                        .build());
 
         assertThat(dlq.isEmpty()).isTrue();
         assertThat(clean.getQueueSize()).isEqualTo(2L);
