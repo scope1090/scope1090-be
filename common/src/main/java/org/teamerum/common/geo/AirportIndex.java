@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -22,10 +23,20 @@ public final class AirportIndex {
     private static final List<String> REQUIRED =
             List.of("ident", "type", "name", "latitude_deg", "longitude_deg", "scheduled_service");
 
+    /** 위도 1도의 거리(km). 실제(약 111.195)보다 조금 작게 잡아 후보 범위가 넓어지는 쪽으로 어긋나게 한다. */
+    private static final double KM_PER_DEGREE = 111.0;
+
     private final Map<String, Airport> byIdent;
+
+    /** 1도 격자. 키는 (floor(위도), floor(경도)) */
+    private final Map<Long, List<Airport>> grid = new HashMap<>();
 
     private AirportIndex(Map<String, Airport> byIdent) {
         this.byIdent = byIdent;
+        for (Airport airport : byIdent.values()) {
+            grid.computeIfAbsent(cellOf(airport.lat(), airport.lon()), k -> new ArrayList<>())
+                    .add(airport);
+        }
     }
 
     /**
@@ -67,6 +78,45 @@ public final class AirportIndex {
             return Optional.empty();
         }
         return Optional.ofNullable(byIdent.get(ident.trim().toUpperCase(Locale.ROOT)));
+    }
+
+    /**
+     * (lat, lon)에서 maxKm 이내에서 가장 가까운 공항. 거리가 maxKm와 같으면 포함하고, 없거나 maxKm가 0 이하이면 empty.
+     *
+     * <p>1도 격자로 후보를 추린 뒤 haversine으로 확정한다. 날짜변경선(±180도)을 넘는 검색은 지원하지 않는다.
+     */
+    public Optional<AirportMatch> nearest(double lat, double lon, double maxKm) {
+        if (!(maxKm > 0) || byIdent.isEmpty()) {
+            return Optional.empty();
+        }
+        double latRange = Math.min(maxKm / KM_PER_DEGREE, 180);
+        double cosLat = Math.max(Math.cos(Math.toRadians(lat)), 1e-6);
+        double lonRange = Math.min(maxKm / (KM_PER_DEGREE * cosLat), 360);
+
+        AirportMatch best = null;
+        for (int latCell = floor(lat - latRange); latCell <= floor(lat + latRange); latCell++) {
+            for (int lonCell = floor(lon - lonRange); lonCell <= floor(lon + lonRange); lonCell++) {
+                for (Airport airport : grid.getOrDefault(cellKey(latCell, lonCell), List.of())) {
+                    double km = GeoUtil.haversineKm(lat, lon, airport.lat(), airport.lon());
+                    if (km <= maxKm && (best == null || km < best.distanceKm())) {
+                        best = new AirportMatch(airport, km);
+                    }
+                }
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private static long cellOf(double lat, double lon) {
+        return cellKey(floor(lat), floor(lon));
+    }
+
+    private static long cellKey(int latCell, int lonCell) {
+        return ((long) latCell << 32) ^ (lonCell & 0xFFFFFFFFL);
+    }
+
+    private static int floor(double value) {
+        return (int) Math.floor(value);
     }
 
     private static Airport toAirport(Columns c, List<String> row) {

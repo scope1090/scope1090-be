@@ -24,6 +24,12 @@ class AirportIndexTest {
                     "yes",
                     "ICN");
 
+    private static final String GIMPO =
+            row("RKSS", "large_airport", "Gimpo", "37.5583", "126.7906", "58", "yes", "GMP");
+
+    private static final String JEJU =
+            row("RKPC", "medium_airport", "Jeju", "33.5113", "126.4930", "118", "yes", "CJU");
+
     @Test
     void 정기편_있는_large_medium만_인덱싱한다() {
         AirportIndex index =
@@ -161,6 +167,81 @@ class AirportIndexTest {
 
         assertThat(index.size()).isEqualTo(1);
         assertThat(index.byIcao("RKSI")).isPresent();
+    }
+
+    @Test
+    void nearest는_가장_가까운_공항을_거리와_함께_돌려준다() {
+        AirportIndex index = index(INCHEON, GIMPO, JEJU);
+
+        AirportMatch match = index.nearest(37.56, 126.80, 10).orElseThrow();
+
+        assertThat(match.airport().ident()).isEqualTo("RKSS");
+        assertThat(match.distanceKm())
+                .isEqualTo(GeoUtil.haversineKm(37.56, 126.80, 37.5583, 126.7906));
+    }
+
+    @Test
+    void nearest는_범위_밖이면_empty다() {
+        AirportIndex index = index(INCHEON, GIMPO, JEJU);
+
+        // 서울시청에서 김포공항까지 약 16km
+        assertThat(index.nearest(37.5665, 126.9780, 10)).isEmpty();
+        assertThat(index.nearest(37.5665, 126.9780, 20)).isPresent();
+    }
+
+    @Test
+    void nearest는_경계_거리를_포함한다() {
+        AirportIndex index = index(GIMPO);
+        double exact = GeoUtil.haversineKm(37.60, 126.85, 37.5583, 126.7906);
+
+        assertThat(index.nearest(37.60, 126.85, exact)).isPresent();
+        assertThat(index.nearest(37.60, 126.85, exact - 1e-6)).isEmpty();
+    }
+
+    @Test
+    void nearest는_격자_경계를_넘어서도_찾는다() {
+        // 공항은 위도 36 경도 126 칸, 검색 위치는 위도 37 경도 127 칸에 있다(약 0.14km 차이)
+        AirportIndex index =
+                index(row("RKXX", "large_airport", "Edge", "36.9995", "126.9995", "1", "yes", ""));
+
+        AirportMatch match = index.nearest(37.0005, 127.0005, 1).orElseThrow();
+
+        assertThat(match.airport().ident()).isEqualTo("RKXX");
+    }
+
+    @Test
+    void nearest는_두_공항_중_더_가까운_쪽을_돌려준다() {
+        AirportIndex index = index(INCHEON, GIMPO);
+
+        assertThat(index.nearest(37.5, 126.5, 100).orElseThrow().airport().ident())
+                .isEqualTo("RKSI");
+        assertThat(index.nearest(37.5, 126.75, 100).orElseThrow().airport().ident())
+                .isEqualTo("RKSS");
+    }
+
+    @Test
+    void nearest는_공항이_없으면_empty다() {
+        AirportIndex index = AirportIndex.fromCsv(new StringReader(HEADER));
+
+        assertThat(index.size()).isEqualTo(0);
+        assertThat(index.nearest(37.5, 127.0, 100)).isEmpty();
+    }
+
+    @Test
+    void nearest는_maxKm가_0_이하면_empty다() {
+        AirportIndex index = index(INCHEON);
+
+        assertThat(index.nearest(37.4691, 126.451, 0)).isEmpty();
+        assertThat(index.nearest(37.4691, 126.451, -5)).isEmpty();
+    }
+
+    @Test
+    void nearest는_고위도에서_경도_범위를_넓혀_찾는다() {
+        // 위도 60도에서 경도 1도는 약 55.6km다. 경도 범위를 보정하지 않으면 이 공항을 놓친다
+        AirportIndex index =
+                index(row("XXXX", "large_airport", "High", "60.0", "10.0", "1", "yes", ""));
+
+        assertThat(index.nearest(60.0, 12.9, 165)).isPresent();
     }
 
     private static AirportIndex index(String... rows) {
