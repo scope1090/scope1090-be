@@ -15,7 +15,7 @@ docker compose up -d
 
 - Prometheus targets: http://localhost:9090/targets 에서 collector, processor, sink, api, kafka-exporter가 UP
 - Grafana: http://localhost:3000 (기본 계정 admin/admin) 에서 대시보드 `scope1090 개요`
-- 패널: 토픽별 처리량, 컨슈머 그룹별 lag, DLQ 토픽 유입, reason별 제외 건수, MySQL 배치 크기, MySQL 쓰기 지연, 이벤트 발행
+- 패널: 토픽별 처리량, 컨슈머 그룹별 lag, DLQ 토픽 유입, reason별 제외 건수, MySQL 배치 크기, MySQL 쓰기 지연, 이벤트 발행, WebSocket 세션 수, 추적 항공기 수, 종단 지연 p50/p95/p99
 
 ```bash
 curl -s localhost:9090/api/v1/targets
@@ -24,5 +24,5 @@ curl -s -G localhost:9090/api/v1/query --data-urlencode 'query=kafka_brokers'
 
 ## 한계
 
-- WebSocket 세션 수, 추적 항공기 수, 종단 지연 p50/p95/p99 패널은 api 지표가 없어 아직 없습니다.
+- 종단 지연 패널은 `emit_wall_ms` 헤더가 있는 상태가 delta로 나간 뒤에야 값이 생깁니다.
 - `processor_events_total`은 이벤트가 발행되기 전에는 값이 0입니다.
