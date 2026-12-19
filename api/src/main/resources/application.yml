@@ -26,6 +26,11 @@ api:
   redis:
     host: localhost
     port: 6379
+  ws:
+    flush-interval-ms: 1000
+    send-time-limit-ms: 5000
+    buffer-size-limit-bytes: 8388608
+    allowed-origin-patterns: http://localhost:*,http://127.0.0.1:*
 server:
   port: 8080
   address: 127.0.0.1
