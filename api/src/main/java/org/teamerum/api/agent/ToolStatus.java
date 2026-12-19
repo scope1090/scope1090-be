@@ -1,0 +1,20 @@
+package org.teamerum.api.agent;
+
+import com.fasterxml.jackson.annotation.JsonValue;
+
+public enum ToolStatus {
+    OK("ok"),
+    NO_DATA("no_data"),
+    INVALID_INPUT("invalid_input");
+
+    private final String value;
+
+    ToolStatus(String value) {
+        this.value = value;
+    }
+
+    @JsonValue
+    public String value() {
+        return value;
+    }
+}
