@@ -275,6 +275,244 @@ class TrackProcessorTest {
         assertThat(ctx.lastSeenStreamMs()).isEqualTo(INGEST_MS);
     }
 
+    // ---- 중복과 늦은 점 ----
+
+    private double counter(String name) {
+        return registry.get(name).counter().count();
+    }
+
+    private double late(String outcome) {
+        return registry.get("processor.late").tag("outcome", outcome).counter().count();
+    }
+
+    private AircraftReport pointAt(long eventOffsetMs, long ingestOffsetMs) {
+        return base().tsEventMs(EVENT_MS + eventOffsetMs)
+                .tsIngestMs(INGEST_MS + ingestOffsetMs)
+                .altBaroFt(10000)
+                .onGround(false)
+                .build();
+    }
+
+    @Test
+    void 같은_ts_event_ms의_점이_또_오면_출력_없이_중복으로만_센다() {
+        send(pointAt(0, 0));
+        send(pointAt(0, 5000));
+
+        assertThat(clean.getQueueSize()).isEqualTo(1L);
+        assertThat(state.getQueueSize()).isEqualTo(1L);
+        assertThat(dlq.isEmpty()).isTrue();
+        assertThat(counter("processor.duplicates")).isEqualTo(1.0);
+        assertThat(late("clean")).isZero();
+    }
+
+    @Test
+    void 늦은_점은_late_true인_clean만_나오고_state는_나오지_않는다() {
+        send(pointAt(60_000, 60_000));
+        send(pointAt(0, 61_000));
+
+        List<AircraftState> cleaned =
+                clean.readValuesToList().stream()
+                        .map(v -> Json.fromJson(v, AircraftState.class))
+                        .toList();
+        assertThat(cleaned).hasSize(2);
+        assertThat(cleaned.get(0).late()).isFalse();
+        assertThat(cleaned.get(1).late()).isTrue();
+        assertThat(cleaned.get(1).tsEventMs()).isEqualTo(EVENT_MS);
+        assertThat(state.getQueueSize()).isEqualTo(1L);
+        assertThat(dlq.isEmpty()).isTrue();
+        assertThat(late("clean")).isEqualTo(1.0);
+        assertThat(late("too_late")).isZero();
+        assertThat(counter("processor.duplicates")).isZero();
+    }
+
+    @Test
+    void 늦은_점은_track_ctx를_바꾸지_않는다() {
+        send(pointAt(60_000, 60_000));
+        TrackContext before = TrackContextCodec.deserialize(ctxStore().get("abc123"));
+
+        send(pointAt(0, 61_000));
+        TrackContext after = TrackContextCodec.deserialize(ctxStore().get("abc123"));
+
+        assertThat(after).isEqualTo(before);
+        assertThat(after.lastTsEventMs()).isEqualTo(EVENT_MS + 60_000);
+    }
+
+    @Test
+    void 중복은_track_ctx를_바꾸지_않는다() {
+        send(pointAt(0, 0));
+        TrackContext before = TrackContextCodec.deserialize(ctxStore().get("abc123"));
+
+        send(pointAt(0, 5000));
+
+        assertThat(TrackContextCodec.deserialize(ctxStore().get("abc123"))).isEqualTo(before);
+    }
+
+    @Test
+    void 차이가_정확히_lateness_max_ms이면_늦은_점으로_처리한다() {
+        send(pointAt(600_000, 600_000));
+        send(pointAt(0, 601_000));
+
+        assertThat(clean.getQueueSize()).isEqualTo(2L);
+        assertThat(state.getQueueSize()).isEqualTo(1L);
+        assertThat(dlq.isEmpty()).isTrue();
+        assertThat(late("clean")).isEqualTo(1.0);
+    }
+
+    @Test
+    void 차이가_lateness_max_ms를_1ms_넘으면_TOO_LATE로_dlq에_나온다() {
+        send(pointAt(600_000, 600_000));
+        send(pointAt(-1, 601_000));
+
+        assertThat(readDlq().reason()).isEqualTo(DlqReason.TOO_LATE);
+        assertThat(dropped(DlqReason.TOO_LATE)).isEqualTo(1.0);
+        assertThat(clean.getQueueSize()).isEqualTo(1L);
+        assertThat(state.getQueueSize()).isEqualTo(1L);
+        assertThat(late("clean")).isZero();
+        assertThat(late("too_late")).isEqualTo(1.0);
+        assertThat(TrackContextCodec.deserialize(ctxStore().get("abc123")).lastTsEventMs())
+                .isEqualTo(EVENT_MS + 600_000);
+    }
+
+    @Test
+    void 항공기마다_순서를_따로_판정한다() {
+        send(pointAt(60_000, 60_000));
+        send(base().icao24("def456").tsEventMs(EVENT_MS).tsIngestMs(INGEST_MS + 61_000).build());
+
+        assertThat(clean.getQueueSize()).isEqualTo(2L);
+        assertThat(state.getQueueSize()).isEqualTo(2L);
+        assertThat(late("clean")).isZero();
+    }
+
+    // ---- 순간이동 ----
+
+    private AircraftReport nearAt(double lat, long offsetMs) {
+        return base().lat(lat)
+                .tsEventMs(EVENT_MS + offsetMs)
+                .tsIngestMs(INGEST_MS + offsetMs)
+                .altBaroFt(10000)
+                .onGround(false)
+                .build();
+    }
+
+    private AircraftReport jumpAt(long offsetMs) {
+        return nearAt(41.5, offsetMs);
+    }
+
+    private TrackContext ctxOf(String icao24) {
+        return TrackContextCodec.deserialize(ctxStore().get(icao24));
+    }
+
+    @Test
+    void 속도가_한도를_넘는_점은_IMPLIED_SPEED_TOO_HIGH로_dlq에_나오고_clean_state는_나오지_않는다() {
+        send(nearAt(37.5, 0));
+        send(jumpAt(60_000));
+
+        assertThat(readDlq().reason()).isEqualTo(DlqReason.IMPLIED_SPEED_TOO_HIGH);
+        assertThat(dropped(DlqReason.IMPLIED_SPEED_TOO_HIGH)).isEqualTo(1.0);
+        assertThat(clean.getQueueSize()).isEqualTo(1L);
+        assertThat(state.getQueueSize()).isEqualTo(1L);
+    }
+
+    @Test
+    void 보류된_점은_ctx의_위치와_시각을_바꾸지_않고_streak와_후보만_저장한다() {
+        send(nearAt(37.5, 0));
+        send(jumpAt(60_000));
+
+        TrackContext ctx = ctxOf("abc123");
+
+        assertThat(ctx.lastTsEventMs()).isEqualTo(EVENT_MS);
+        assertThat(ctx.lastLat()).isEqualTo(37.5);
+        assertThat(ctx.teleportStreak()).isEqualTo(1);
+        assertThat(ctx.teleportCandidate())
+                .isEqualTo(new TrackContext.TeleportCandidate(41.5, 127.0, EVENT_MS + 60_000));
+    }
+
+    @Test
+    void 튄_점_다음에_정상_점이_오면_통과하고_streak가_0으로_돌아간다() {
+        send(nearAt(37.5, 0));
+        send(jumpAt(60_000));
+        send(nearAt(37.6, 120_000));
+
+        assertThat(clean.getQueueSize()).isEqualTo(2L);
+        assertThat(state.getQueueSize()).isEqualTo(2L);
+        TrackContext ctx = ctxOf("abc123");
+        assertThat(ctx.teleportStreak()).isZero();
+        assertThat(ctx.teleportCandidate()).isNull();
+        assertThat(ctx.lastLat()).isEqualTo(37.6);
+        assertThat(dropped(DlqReason.IMPLIED_SPEED_TOO_HIGH)).isEqualTo(1.0);
+    }
+
+    @Test
+    void 연속으로_limit회_넘으면_세_번째_점에서_기준점을_재설정하고_POS_RESET이_붙는다() {
+        send(nearAt(37.5, 0));
+        send(jumpAt(60_000));
+        send(jumpAt(120_000));
+        send(jumpAt(180_000));
+
+        assertThat(dropped(DlqReason.IMPLIED_SPEED_TOO_HIGH)).isEqualTo(2.0);
+        assertThat(dlq.getQueueSize()).isEqualTo(2L);
+        assertThat(state.getQueueSize()).isEqualTo(2L);
+        readState();
+        AircraftState reset = readState();
+        assertThat(reset.lat()).isEqualTo(41.5);
+        assertThat(reset.flags()).containsExactly(StateFlag.POS_RESET);
+        TrackContext ctx = ctxOf("abc123");
+        assertThat(ctx.lastLat()).isEqualTo(41.5);
+        assertThat(ctx.lastTsEventMs()).isEqualTo(EVENT_MS + 180_000);
+        assertThat(ctx.teleportStreak()).isZero();
+        assertThat(ctx.teleportCandidate()).isNull();
+    }
+
+    @Test
+    void 재설정_뒤에는_새_위치가_기준이라_가까운_점은_정상으로_통과한다() {
+        send(nearAt(37.5, 0));
+        send(jumpAt(60_000));
+        send(jumpAt(120_000));
+        send(jumpAt(180_000));
+        send(nearAt(41.6, 240_000));
+
+        assertThat(dropped(DlqReason.IMPLIED_SPEED_TOO_HIGH)).isEqualTo(2.0);
+        assertThat(clean.getQueueSize()).isEqualTo(3L);
+        assertThat(ctxOf("abc123").lastLat()).isEqualTo(41.6);
+    }
+
+    @Test
+    void 시간차가_1초_미만이면_검사하지_않고_통과한다() {
+        send(nearAt(37.5, 0));
+        send(nearAt(41.5, 500));
+
+        assertThat(dlq.isEmpty()).isTrue();
+        assertThat(clean.getQueueSize()).isEqualTo(2L);
+        assertThat(ctxOf("abc123").lastLat()).isEqualTo(41.5);
+    }
+
+    @Test
+    void 늦은_점은_순간이동_검사를_거치지_않는다() {
+        send(nearAt(37.5, 60_000));
+        send(jumpAt(0));
+
+        assertThat(dlq.isEmpty()).isTrue();
+        assertThat(clean.getQueueSize()).isEqualTo(2L);
+        assertThat(late("clean")).isEqualTo(1.0);
+        assertThat(ctxOf("abc123").teleportStreak()).isZero();
+    }
+
+    @Test
+    void 항공기마다_streak를_따로_센다() {
+        send(nearAt(37.5, 0));
+        send(jumpAt(60_000));
+        send(
+                base().icao24("def456")
+                        .tsEventMs(EVENT_MS + 61_000)
+                        .tsIngestMs(INGEST_MS + 61_000)
+                        .altBaroFt(10000)
+                        .onGround(false)
+                        .build());
+
+        assertThat(ctxOf("abc123").teleportStreak()).isEqualTo(1);
+        assertThat(ctxOf("def456").teleportStreak()).isZero();
+    }
+
     // ---- 실패 경로 ----
 
     @Test
