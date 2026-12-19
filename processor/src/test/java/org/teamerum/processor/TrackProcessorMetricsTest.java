@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.teamerum.common.model.DlqReason;
+import org.teamerum.common.model.EventType;
 
 class TrackProcessorMetricsTest {
 
@@ -114,6 +115,41 @@ class TrackProcessorMetricsTest {
 
         assertThat(late("too_late")).isEqualTo(2.0);
         assertThat(late("clean")).isZero();
+    }
+
+    private double events(EventType type) {
+        return registry.get("processor.events").tag("type", type.name()).counter().count();
+    }
+
+    @Test
+    void 시작하면_모든_이벤트_유형의_카운터가_0으로_등록된다() {
+        assertThat(registry.find("processor.events").counters()).hasSize(EventType.values().length);
+        for (EventType type : EventType.values()) {
+            assertThat(events(type)).isZero();
+        }
+    }
+
+    @Test
+    void 이벤트_발행을_유형별로_센다() {
+        metrics.recordEvent(EventType.TAKEOFF);
+        metrics.recordEvent(EventType.TAKEOFF);
+        metrics.recordEvent(EventType.LANDING);
+
+        assertThat(events(EventType.TAKEOFF)).isEqualTo(2.0);
+        assertThat(events(EventType.LANDING)).isEqualTo(1.0);
+        assertThat(events(EventType.SIGNAL_LOST)).isZero();
+    }
+
+    @Test
+    void 유형_라벨은_이벤트_유형_이름_그대로다() {
+        metrics.recordEvent(EventType.EMERGENCY_SQUAWK);
+
+        assertThat(
+                        registry.get("processor.events")
+                                .tag("type", "EMERGENCY_SQUAWK")
+                                .counter()
+                                .count())
+                .isEqualTo(1.0);
     }
 
     @Test
