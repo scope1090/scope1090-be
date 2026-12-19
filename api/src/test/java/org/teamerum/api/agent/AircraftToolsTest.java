@@ -162,6 +162,7 @@ class AircraftToolsTest {
 
     @Test
     void 상세_조회는_없는_항공기면_no_data이고_형식이_틀리면_invalid_input이다() {
+        add(TestStates.at("71be02", 10_000, 37.5, 126.5, 30_000));
         ready();
 
         assertThat(tools.getAircraftDetail("call_1", "71be01").status())
