@@ -3,8 +3,10 @@ package org.teamerum.processor.topology;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.header.internals.RecordHeaders;
@@ -22,6 +24,7 @@ import org.teamerum.common.model.AircraftState;
 import org.teamerum.common.model.DlqEnvelope;
 import org.teamerum.common.model.DlqReason;
 import org.teamerum.common.model.Phase;
+import org.teamerum.common.model.StateFlag;
 import org.teamerum.common.model.Topics;
 import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.domain.CorrectionResult;
@@ -31,6 +34,7 @@ import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.Rejection;
 import org.teamerum.processor.domain.ReportValidator;
+import org.teamerum.processor.domain.TeleportRule;
 import org.teamerum.processor.domain.TrackContext;
 
 public final class TrackProcessor implements Processor<String, String, String, String> {
@@ -39,6 +43,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
 
     private final ReportValidator validator;
     private final OrderRule orderRule;
+    private final TeleportRule teleportRule;
     private final CorrectionRule correctionRule;
     private final PhaseClassifier phaseClassifier;
     private final TrackProcessorMetrics metrics;
@@ -53,6 +58,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
     public TrackProcessor(
             ReportValidator validator,
             OrderRule orderRule,
+            TeleportRule teleportRule,
             CorrectionRule correctionRule,
             PhaseClassifier phaseClassifier,
             CtxLifecycle lifecycle,
@@ -60,6 +66,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
             TrackProcessorMetrics metrics) {
         this.validator = validator;
         this.orderRule = orderRule;
+        this.teleportRule = teleportRule;
         this.correctionRule = correctionRule;
         this.phaseClassifier = phaseClassifier;
         this.lifecycle = lifecycle;
@@ -99,6 +106,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
             return;
         }
 
+        TeleportRule.Check teleport = null;
         if (previous != null) {
             OrderRule.Order order =
                     orderRule.classify(previous.lastTsEventMs(), report.tsEventMs());
@@ -124,6 +132,11 @@ public final class TrackProcessor implements Processor<String, String, String, S
                 }
                 case IN_ORDER -> {}
             }
+            teleport = teleportRule.check(previous, report.lat(), report.lon(), report.tsEventMs());
+            if (teleport.verdict() == TeleportRule.Verdict.REJECTED) {
+                rejectTeleport(record, key, report, previous, teleport);
+                return;
+            }
         }
 
         CorrectionResult corrected = correctionRule.apply(report);
@@ -133,6 +146,9 @@ public final class TrackProcessor implements Processor<String, String, String, S
                 previous == null
                         ? TrackContext.builder().firstSeenMs(report.tsEventMs())
                         : previous.toBuilder();
+        if (teleport != null) {
+            next.teleportStreak(teleport.streak()).teleportCandidate(teleport.candidate());
+        }
         TrackContext updated =
                 next.lastTsEventMs(report.tsEventMs())
                         .lastLat(report.lat())
@@ -144,14 +160,41 @@ public final class TrackProcessor implements Processor<String, String, String, S
                         .build();
         store.put(key, TrackContextCodec.serialize(updated));
 
+        Set<StateFlag> flags = EnumSet.noneOf(StateFlag.class);
+        flags.addAll(corrected.flags());
+        if (teleport != null && teleport.verdict() == TeleportRule.Verdict.RESET) {
+            flags.add(StateFlag.POS_RESET);
+        }
         AircraftState state =
                 AircraftState.of(
-                        corrected.report(),
-                        updated.firstSeenMs(),
-                        phase,
-                        List.copyOf(corrected.flags()));
+                        corrected.report(), updated.firstSeenMs(), phase, List.copyOf(flags));
         forward(record, key, state.withLate(false), TopologyConfig.SINK_CLEAN);
         forward(record, key, state, TopologyConfig.SINK_STATE);
+    }
+
+    private void rejectTeleport(
+            Record<String, String> record,
+            String key,
+            AircraftReport report,
+            TrackContext previous,
+            TeleportRule.Check check) {
+        TrackContext held =
+                previous.toBuilder()
+                        .teleportStreak(check.streak())
+                        .teleportCandidate(check.candidate())
+                        .build();
+        store.put(key, TrackContextCodec.serialize(held));
+        toDlq(
+                record,
+                DlqReason.IMPLIED_SPEED_TOO_HIGH,
+                "lat="
+                        + report.lat()
+                        + " lon="
+                        + report.lon()
+                        + " ts_event_ms="
+                        + report.tsEventMs()
+                        + " streak="
+                        + check.streak());
     }
 
     private void forwardLate(
