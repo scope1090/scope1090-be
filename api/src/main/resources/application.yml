@@ -38,6 +38,10 @@ api:
     port: 6379
   track:
     max-range-hours: 24
+  geofence:
+    enter-km: 15
+  static:
+    airports-csv: ../infra/data/airports.csv
   ws:
     flush-interval-ms: 1000
     send-time-limit-ms: 5000

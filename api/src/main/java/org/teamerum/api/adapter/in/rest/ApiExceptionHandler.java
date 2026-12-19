@@ -13,7 +13,12 @@ import org.teamerum.api.port.EventStoreUnavailableException;
 import org.teamerum.api.port.TrackStoreUnavailableException;
 
 @RestControllerAdvice(
-        assignableTypes = {AircraftController.class, TrackController.class, EventController.class})
+        assignableTypes = {
+            AircraftController.class,
+            TrackController.class,
+            EventController.class,
+            AirportController.class
+        })
 class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);

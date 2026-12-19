@@ -144,3 +144,19 @@ curl -s "localhost:8080/api/v1/events?type=takeoff"      # 400 INVALID_PARAMETER
 - 조건은 모두 선택이고 AND로 합친다. `ts_event_ms` 최신순이며 `limit`은 기본 100, 최대 1000이다. 시각을 주지 않으면 기간 제한 없이 최신부터 나온다.
 - 응답은 `stream_now_ms`, `count`, `events`다. 이벤트가 없으면 `events`가 빈 배열인 200이고, 준비 전에는 503 `NOT_READY`다.
 - MySQL을 멈추면 503 `UPSTREAM_UNAVAILABLE`이다.
+
+## 공항 교통 현황
+
+공항 목록 파일 `infra/data/airports.csv`가 있어야 하고(경로는 `api.static.airports-csv`), 이벤트는 `flight_events`에 있어야 한다. 파일이 없으면 이 API만 503 `UPSTREAM_UNAVAILABLE`이고 다른 API는 동작한다.
+
+```bash
+curl -s "localhost:8080/api/v1/airports/RKSI/traffic"
+curl -s "localhost:8080/api/v1/airports/RKSI/traffic?window_min=1440"
+curl -s "localhost:8080/api/v1/airports/RKXX/traffic"        # 404 NOT_FOUND
+curl -s "localhost:8080/api/v1/airports/rksi/traffic"        # 400 INVALID_PARAMETER, details.param=icao
+curl -s "localhost:8080/api/v1/airports/RKSI/traffic?window_min=0"   # 400, details.param=window_min
+```
+
+- `aircraft`는 공항 중심 반경 `api.geofence.enter-km`(15) 안의 현재 항공기로, 가까운 순이다. 고도는 보지 않는다.
+- `events`는 `stream_now_ms - window_min` 이후의 `TAKEOFF`, `LANDING`이고 최신순이다. 종류마다 최대 1000건까지 조회한다.
+- `counts`는 구역 내 항공기 수와 창 안의 이륙, 착륙 건수다. 준비 전에는 503 `NOT_READY`다.
