@@ -4,6 +4,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.teamerum.api.agent.llm.LlmClientException;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 
 public class AgentService {
 
@@ -60,14 +61,18 @@ public class AgentService {
         metrics.query(status);
         metrics.tokens(outcome.usage().inputTokens(), outcome.usage().outputTokens());
         outcome.toolCalls().forEach(call -> metrics.toolCall(call.tool()));
+        outcome.violations()
+                .forEach(violation ->
+                        metrics.validationFailure(violation.code().name().toLowerCase()));
         log.info(
                 "agent_query status={} question_chars={} tool_calls={} tools={}"
-                        + " input_tokens={} output_tokens={}",
+                        + " input_tokens={} output_tokens={} validation_failures={}",
                 status,
                 question.length(),
                 outcome.toolCalls().size(),
                 outcome.toolCalls().stream().map(ToolCallRecord::tool).toList(),
                 outcome.usage().inputTokens(),
-                outcome.usage().outputTokens());
+                outcome.usage().outputTokens(),
+                outcome.violations().size());
     }
 }

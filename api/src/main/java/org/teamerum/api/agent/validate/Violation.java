@@ -8,6 +8,7 @@ public record Violation(Code code, String detail) {
         FIELD_NOT_FOUND,
         VALUE_MISMATCH,
         NUMBER_NOT_IN_RESULT,
-        STALE_CURRENT
+        STALE_CURRENT,
+        FORMAT_ERROR
     }
 }

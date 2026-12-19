@@ -18,6 +18,10 @@ public class AgentMetrics {
         meters.counter("agent.tool.calls", "tool", tool).increment();
     }
 
+    public void validationFailure(String reason) {
+        meters.counter("agent.validation.failures", "reason", reason).increment();
+    }
+
     public void tokens(int input, int output) {
         meters.counter("agent.tokens", "direction", "input").increment(input);
         meters.counter("agent.tokens", "direction", "output").increment(output);
