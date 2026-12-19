@@ -7,6 +7,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.teamerum.common.geo.Bbox;
 
 @SpringBootTest
 class CollectorPropertiesTest {
@@ -40,6 +41,39 @@ class CollectorPropertiesTest {
     void 반경이_250nm를_넘으면_거부한다() {
         assertThatThrownBy(() -> new CollectorProperties.Circle(36, 125, 251))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void source_기본값은_application_yml에서_adsb_fi다() {
+        assertThat(props.source()).isEqualTo("adsb_fi");
+    }
+
+    @Test
+    void source를_생략하면_adsb_fi로_본다() {
+        assertThat(properties(null).source()).isEqualTo("adsb_fi");
+        assertThat(properties(" ").source()).isEqualTo("adsb_fi");
+    }
+
+    @Test
+    void 허용된_source는_그대로_받는다() {
+        assertThat(properties("adsb_fi").source()).isEqualTo("adsb_fi");
+        assertThat(properties("adsb_lol").source()).isEqualTo("adsb_lol");
+        assertThat(properties("replay").source()).isEqualTo("replay");
+    }
+
+    @Test
+    void 허용되지_않은_source는_거부한다() {
+        assertThatThrownBy(() -> properties("opensky"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> properties("REPLAY")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> properties("foo")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static CollectorProperties properties(String source) {
+        return new CollectorProperties(
+                source,
+                new Bbox(33, 124, 39, 132),
+                adsb(1200, List.of(new CollectorProperties.Circle(36, 125, 250))));
     }
 
     private static CollectorProperties.Adsb adsb(
