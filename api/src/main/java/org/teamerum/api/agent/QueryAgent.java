@@ -16,7 +16,7 @@ import org.teamerum.api.agent.llm.StopReason;
 import org.teamerum.api.agent.llm.Usage;
 import org.teamerum.common.Json;
 
-public class QueryAgent {
+public class QueryAgent implements AgentRunner {
 
     private final LlmClient llm;
     private final ToolRegistry tools;
@@ -37,6 +37,7 @@ public class QueryAgent {
         this.clock = clock;
     }
 
+    @Override
     public AgentOutcome run(String question) {
         long startedAtMs = clock.millis();
         CallIds callIds = new CallIds();
