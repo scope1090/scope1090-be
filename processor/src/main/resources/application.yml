@@ -30,6 +30,7 @@ processor:
     alt-max-ft: 60000
     speed-max-kt: 1500
     future-skew-ms: 5000
+    max-ingest-jump-ms: 86400000
   lateness:
     max-ms: 600000
   stale:

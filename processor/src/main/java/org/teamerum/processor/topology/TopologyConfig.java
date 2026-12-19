@@ -90,7 +90,11 @@ public final class TopologyConfig {
                 new CtxLifecycle(props.stale().tombstoneMs(), props.ctx().retentionMs());
         Duration punctuateInterval = Duration.ofMillis(props.punctuate().intervalMs());
 
-        topology.addSource(new IngestTimestampExtractor(), SOURCE_RAW, Topics.RAW);
+        topology.addSource(
+                new IngestTimestampExtractor(
+                        props.validation().maxIngestJumpMs(), metrics::recordIngestClamped),
+                SOURCE_RAW,
+                Topics.RAW);
         topology.addProcessor(
                 PROCESSOR,
                 () ->

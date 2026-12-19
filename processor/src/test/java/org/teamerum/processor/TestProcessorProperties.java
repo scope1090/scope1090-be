@@ -17,7 +17,7 @@ public final class TestProcessorProperties {
 
     public static ProcessorProperties defaults() {
         return new ProcessorProperties(
-                new Validation(1800.0, 3, -1500, 60000, 1500.0, 5000L),
+                new Validation(1800.0, 3, -1500, 60000, 1500.0, 5000L, 86_400_000L),
                 new Lateness(600_000L),
                 new Stale(300_000L, 600_000L),
                 new Ctx(1_800_000L, 600_000L),
