@@ -133,4 +133,24 @@ class IdentityCarryTest {
         assertThatThrownBy(() -> new IdentityCarry(-1L))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void 보관된_편명은_마지막_점_시각과의_차이가_한도_이내이면_돌려준다() {
+        TrackContext ctx = previous().lastTsEventMs(T0 + CARRY_MS).lastCallsignTsMs(T0).build();
+
+        assertThat(carry.carriedCallsign(ctx)).isEqualTo("KAL123");
+    }
+
+    @Test
+    void 보관된_편명은_한도를_1ms_넘으면_돌려주지_않는다() {
+        TrackContext ctx = previous().lastTsEventMs(T0 + CARRY_MS + 1).lastCallsignTsMs(T0).build();
+
+        assertThat(carry.carriedCallsign(ctx)).isNull();
+    }
+
+    @Test
+    void 보관된_편명이_없으면_null이다() {
+        assertThat(carry.carriedCallsign(previous().lastCallsign(null).build())).isNull();
+        assertThat(carry.carriedCallsign(previous().lastCallsignTsMs(null).build())).isNull();
+    }
 }

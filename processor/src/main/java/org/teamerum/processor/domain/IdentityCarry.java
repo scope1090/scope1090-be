@@ -47,6 +47,14 @@ public final class IdentityCarry {
                 outCallsign, outRegistration, storedCallsign, storedCallsignTsMs, outRegistration);
     }
 
+    public String carriedCallsign(TrackContext ctx) {
+        if (ctx.lastCallsign() == null || ctx.lastCallsignTsMs() == null) {
+            return null;
+        }
+        boolean carriable = ctx.lastTsEventMs() - ctx.lastCallsignTsMs() <= carryMs;
+        return carriable ? ctx.lastCallsign() : null;
+    }
+
     private static boolean present(String value) {
         return value != null && !value.isBlank();
     }

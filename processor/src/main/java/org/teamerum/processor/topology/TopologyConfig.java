@@ -18,6 +18,7 @@ import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.RapidDescentRule;
 import org.teamerum.processor.domain.ReportValidator;
+import org.teamerum.processor.domain.SignalLostRule;
 import org.teamerum.processor.domain.TeleportRule;
 
 public final class TopologyConfig {
@@ -79,6 +80,7 @@ public final class TopologyConfig {
         RapidDescentRule rapidDescent =
                 new RapidDescentRule(
                         rapidDescentFpm, rapidDescentFpm / 2, RAPID_DESCENT_MIN_ALT_FT);
+        SignalLostRule signalLost = new SignalLostRule(props.stale().signalLostMs());
         PhaseClassifier phaseClassifier =
                 new PhaseClassifier(
                         props.phase().climbFpm(),
@@ -106,6 +108,7 @@ public final class TopologyConfig {
                                 props.landingAirportMatchKm(),
                                 geofence,
                                 rapidDescent,
+                                signalLost,
                                 metrics),
                 SOURCE_RAW);
         topology.addStateStore(
