@@ -10,6 +10,7 @@ import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.config.ProcessorProperties;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.CtxLifecycle;
+import org.teamerum.processor.domain.IdentityCarry;
 import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.ReportValidator;
@@ -44,6 +45,7 @@ public final class TopologyConfig {
                 new TeleportRule(
                         props.validation().maxImpliedSpeedKt(),
                         props.validation().consecutiveTeleportLimit());
+        IdentityCarry identityCarry = new IdentityCarry(props.ctx().callsignCarryMs());
         PhaseClassifier phaseClassifier =
                 new PhaseClassifier(
                         props.phase().climbFpm(),
@@ -61,6 +63,7 @@ public final class TopologyConfig {
                                 validator,
                                 orderRule,
                                 teleportRule,
+                                identityCarry,
                                 correctionRule,
                                 phaseClassifier,
                                 lifecycle,
