@@ -1263,4 +1263,211 @@ class TrackProcessorTest {
         assertThat(registry.get("processor.tombstones").counter().count()).isEqualTo(2.0);
         assertThat(registry.get("processor.store.size").gauge().value()).isEqualTo(2.0);
     }
+
+    // ---- SIGNAL_LOST ----
+
+    private AircraftReport airborne(
+            String icao24, long ingestMs, String callsign, double lat, double lon, int altFt) {
+        return base().icao24(icao24)
+                .callsign(callsign)
+                .lat(lat)
+                .lon(lon)
+                .tsEventMs(ingestMs - 1000)
+                .tsIngestMs(ingestMs)
+                .altBaroFt(altFt)
+                .onGround(false)
+                .build();
+    }
+
+    private AircraftReport airborne(String icao24, long ingestMs, String callsign) {
+        return airborne(icao24, ingestMs, callsign, 36.0, 127.0, 30000);
+    }
+
+    private AircraftReport onGroundAt(String icao24, long ingestMs) {
+        return base().icao24(icao24)
+                .lat(36.0)
+                .lon(127.0)
+                .tsEventMs(ingestMs - 1000)
+                .tsIngestMs(ingestMs)
+                .altBaroFt(0)
+                .onGround(true)
+                .build();
+    }
+
+    private List<AircraftEvent> signalLostOf(String icao24) {
+        return readEvents().stream()
+                .filter(e -> e.type() == EventType.SIGNAL_LOST && icao24.equals(e.icao24()))
+                .toList();
+    }
+
+    @Test
+    void 비행_중_항공기가_5분_동안_들어오지_않으면_SIGNAL_LOST가_나온다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
+
+        List<AircraftEvent> lost = signalLostOf("aaaaaa");
+
+        assertThat(lost).hasSize(1);
+        AircraftEvent event = lost.get(0);
+        assertThat(event.callsign()).isEqualTo("KAL123");
+        assertThat(event.tsEventMs()).isEqualTo(INGEST_MS - 1000);
+        assertThat(event.lat()).isEqualTo(36.0);
+        assertThat(event.lon()).isEqualTo(127.0);
+        assertThat(event.airportIcao()).isNull();
+        assertThat(event.details()).containsEntry("last_seen_ms", INGEST_MS - 1000);
+        assertThat(event.eventId()).isEqualTo("SIGNAL_LOST:aaaaaa:" + (INGEST_MS - 1000));
+    }
+
+    @Test
+    void 기준보다_1ms_일찍이면_SIGNAL_LOST가_나오지_않는다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS - 1, null));
+
+        assertThat(signalLostOf("aaaaaa")).isEmpty();
+    }
+
+    @Test
+    void SIGNAL_LOST는_같은_신호_끊김에서_한_번만_나온다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
+        send(airborne("bbbbbb", INGEST_MS + 6 * MIN_MS, null));
+        send(airborne("bbbbbb", INGEST_MS + 7 * MIN_MS, null));
+
+        assertThat(signalLostOf("aaaaaa")).hasSize(1);
+    }
+
+    @Test
+    void 지상에_있던_항공기는_SIGNAL_LOST_없이_tombstone만_나간다() {
+        send(onGroundAt("aaaaaa", INGEST_MS));
+        send(airborne("bbbbbb", INGEST_MS + 10 * MIN_MS, null));
+
+        assertThat(signalLostOf("aaaaaa")).isEmpty();
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+    }
+
+    @Test
+    void 지상_여부를_모르는_항공기는_SIGNAL_LOST를_내지_않는다() {
+        send(at("aaaaaa", INGEST_MS));
+        send(airborne("bbbbbb", INGEST_MS + 10 * MIN_MS, null));
+
+        assertThat(signalLostOf("aaaaaa")).isEmpty();
+    }
+
+    @Test
+    void 신호가_돌아온_뒤_다시_끊기면_SIGNAL_LOST가_다시_나온다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
+        send(airborne("aaaaaa", INGEST_MS + 6 * MIN_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 11 * MIN_MS, null));
+
+        List<AircraftEvent> lost = signalLostOf("aaaaaa");
+
+        assertThat(lost).hasSize(2);
+        assertThat(lost.get(0).tsEventMs()).isEqualTo(INGEST_MS - 1000);
+        assertThat(lost.get(1).tsEventMs()).isEqualTo(INGEST_MS + 6 * MIN_MS - 1000);
+    }
+
+    @Test
+    void 발행하면_ctx에_기록되고_새_점이_오면_다시_해제된다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
+        assertThat(ctxOf("aaaaaa").signalLostEmitted()).isTrue();
+
+        send(airborne("aaaaaa", INGEST_MS + 6 * MIN_MS, "KAL123"));
+        assertThat(ctxOf("aaaaaa").signalLostEmitted()).isFalse();
+    }
+
+    @Test
+    void 편명은_보관_한도_안이면_이벤트에_들어간다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("aaaaaa", INGEST_MS + 4 * MIN_MS, null));
+        send(airborne("bbbbbb", INGEST_MS + 9 * MIN_MS, null));
+
+        List<AircraftEvent> lost = signalLostOf("aaaaaa");
+
+        assertThat(lost).hasSize(1);
+        assertThat(lost.get(0).callsign()).isEqualTo("KAL123");
+    }
+
+    @Test
+    void 편명은_보관_한도를_넘으면_이벤트에_들어가지_않는다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("aaaaaa", INGEST_MS + 4 * MIN_MS, null));
+        send(airborne("aaaaaa", INGEST_MS + 8 * MIN_MS, null));
+        send(airborne("aaaaaa", INGEST_MS + 12 * MIN_MS, null));
+        send(airborne("bbbbbb", INGEST_MS + 17 * MIN_MS, null));
+
+        List<AircraftEvent> lost = signalLostOf("aaaaaa");
+
+        assertThat(lost).hasSize(1);
+        assertThat(lost.get(0).callsign()).isNull();
+    }
+
+    @Test
+    void 구역_안에서_끊기면_airport_icao가_들어간다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123", lat(0.1), RKSI_LON, 8000));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
+
+        List<AircraftEvent> lost = signalLostOf("aaaaaa");
+
+        assertThat(lost).hasSize(1);
+        assertThat(lost.get(0).airportIcao()).isEqualTo("RKSI");
+    }
+
+    @Test
+    void 신호끊김과_tombstone_기준을_한꺼번에_넘기면_둘_다_나가고_편명은_tombstone_전에_읽는다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 10 * MIN_MS, null));
+
+        List<AircraftEvent> lost = signalLostOf("aaaaaa");
+
+        assertThat(lost).hasSize(1);
+        assertThat(lost.get(0).callsign()).isEqualTo("KAL123");
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+        TrackContext ctx = ctxOf("aaaaaa");
+        assertThat(ctx.signalLostEmitted()).isTrue();
+        assertThat(ctx.tombstoneEmitted()).isTrue();
+        assertThat(ctx.lastCallsign()).isNull();
+    }
+
+    @Test
+    void 삭제_기준까지_한꺼번에_넘기면_SIGNAL_LOST와_tombstone을_내고_ctx를_지운다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 30 * MIN_MS, null));
+
+        assertThat(signalLostOf("aaaaaa")).hasSize(1);
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+        assertThat(ctxStore().get("aaaaaa")).isNull();
+    }
+
+    @Test
+    void SIGNAL_LOST_레코드는_키가_icao24이고_schema_version_헤더만_갖고_시각은_스트림_시간이다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
+
+        TestRecord<String, String> record =
+                events.readRecordsToList().stream()
+                        .filter(r ->
+                                Json.fromJson(r.value(), AircraftEvent.class).type()
+                                        == EventType.SIGNAL_LOST)
+                        .findFirst()
+                        .orElseThrow();
+
+        assertThat(record.key()).isEqualTo("aaaaaa");
+        assertThat(record.getHeaders().toArray()).hasSize(1);
+        assertThat(
+                        new String(
+                                record.getHeaders().lastHeader("schema_version").value(),
+                                StandardCharsets.UTF_8))
+                .isEqualTo("1");
+        assertThat(record.getRecordTime().toEpochMilli()).isEqualTo(INGEST_MS + 5 * MIN_MS);
+    }
+
+    @Test
+    void SIGNAL_LOST를_내면_type별_지표가_늘어난다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
+
+        assertThat(eventCount(EventType.SIGNAL_LOST)).isEqualTo(1);
+    }
 }

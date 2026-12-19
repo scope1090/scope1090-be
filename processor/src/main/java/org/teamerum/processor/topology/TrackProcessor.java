@@ -45,6 +45,7 @@ import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.RapidDescentRule;
 import org.teamerum.processor.domain.Rejection;
 import org.teamerum.processor.domain.ReportValidator;
+import org.teamerum.processor.domain.SignalLostRule;
 import org.teamerum.processor.domain.TeleportRule;
 import org.teamerum.processor.domain.TrackContext;
 
@@ -63,6 +64,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
     private final double landingMatchKm;
     private final GeofenceRule geofence;
     private final RapidDescentRule rapidDescent;
+    private final SignalLostRule signalLost;
     private final TrackProcessorMetrics metrics;
 
     private ProcessorContext<String, String> context;
@@ -86,6 +88,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
             double landingMatchKm,
             GeofenceRule geofence,
             RapidDescentRule rapidDescent,
+            SignalLostRule signalLost,
             TrackProcessorMetrics metrics) {
         this.validator = validator;
         this.orderRule = orderRule;
@@ -100,6 +103,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
         this.landingMatchKm = landingMatchKm;
         this.geofence = geofence;
         this.rapidDescent = rapidDescent;
+        this.signalLost = signalLost;
         this.metrics = metrics;
     }
 
@@ -447,7 +451,8 @@ public final class TrackProcessor implements Processor<String, String, String, S
         return copy;
     }
 
-    private record SweepTarget(String key, TrackContext ctx, CtxLifecycle.Action action) {}
+    private record SweepTarget(
+            String key, TrackContext ctx, CtxLifecycle.Action action, boolean signalLost) {}
 
     private void sweep(long streamTimeMs) {
         // 순회 중에는 수정하지 않고 대상만 모은 뒤 처리
@@ -464,8 +469,11 @@ public final class TrackProcessor implements Processor<String, String, String, S
                     continue; // 읽을 수 없는 값은 덮어쓰지 않고 건너뜀
                 }
                 CtxLifecycle.Action action = lifecycle.decide(ctx, streamTimeMs);
-                if (action != CtxLifecycle.Action.KEEP) {
-                    targets.add(new SweepTarget(entry.key, ctx, action));
+                boolean lost =
+                        action != CtxLifecycle.Action.DELETE
+                                && signalLost.shouldEmit(ctx, streamTimeMs);
+                if (action != CtxLifecycle.Action.KEEP || lost) {
+                    targets.add(new SweepTarget(entry.key, ctx, action, lost));
                 }
             }
         }
@@ -481,27 +489,57 @@ public final class TrackProcessor implements Processor<String, String, String, S
     }
 
     private void apply(SweepTarget target, long streamTimeMs) {
+        TrackContext ctx = target.ctx();
+        if (target.signalLost()) {
+            emitSignalLost(target.key(), ctx, streamTimeMs);
+            ctx = ctx.toBuilder().signalLostEmitted(true).build();
+        }
         switch (target.action()) {
             case TOMBSTONE -> {
                 emitTombstone(target.key(), streamTimeMs);
-                store.put(target.key(), TrackContextCodec.serialize(markTombstoned(target.ctx())));
+                store.put(target.key(), TrackContextCodec.serialize(markTombstoned(ctx)));
             }
             case TOMBSTONE_AND_DELETE -> {
                 emitTombstone(target.key(), streamTimeMs);
                 store.delete(target.key());
             }
             case DELETE -> store.delete(target.key());
-            case KEEP -> {}
+            case KEEP -> store.put(target.key(), TrackContextCodec.serialize(ctx));
         }
     }
 
-    private void emitTombstone(String key, long streamTimeMs) {
+    private void emitSignalLost(String key, TrackContext ctx, long streamTimeMs) {
+        if (ctx.lastLat() == null || ctx.lastLon() == null) {
+            return;
+        }
+        AircraftEvent event =
+                AircraftEvent.of(
+                        EventType.SIGNAL_LOST,
+                        key,
+                        identityCarry.carriedCallsign(ctx),
+                        ctx.lastTsEventMs(),
+                        ctx.lastLat(),
+                        ctx.lastLon(),
+                        ctx.inAirportIcao(),
+                        Map.of("last_seen_ms", ctx.lastTsEventMs()));
+        context.forward(
+                new Record<String, String>(
+                        key, Json.toJson(event), streamTimeMs, schemaVersionHeaders()),
+                TopologyConfig.SINK_EVENTS);
+        metrics.recordEvent(EventType.SIGNAL_LOST);
+    }
+
+    private static RecordHeaders schemaVersionHeaders() {
         RecordHeaders headers = new RecordHeaders();
         headers.add(
                 "schema_version",
                 String.valueOf(AircraftReport.SCHEMA_VERSION).getBytes(StandardCharsets.UTF_8));
+        return headers;
+    }
+
+    private void emitTombstone(String key, long streamTimeMs) {
         context.forward(
-                new Record<String, String>(key, null, streamTimeMs, headers),
+                new Record<String, String>(key, null, streamTimeMs, schemaVersionHeaders()),
                 TopologyConfig.SINK_STATE);
         metrics.recordTombstone();
     }
