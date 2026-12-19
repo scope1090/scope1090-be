@@ -19,6 +19,7 @@ public class TrackProcessorMetrics {
     private final Counter duplicates;
     private final Counter lateClean;
     private final Counter lateTooLate;
+    private final Counter ingestClamped;
     private final Map<EventType, Counter> events = new EnumMap<>(EventType.class);
     private final Map<String, Long> storeSizes = new ConcurrentHashMap<>();
 
@@ -27,6 +28,10 @@ public class TrackProcessorMetrics {
         this.recordsIn =
                 Counter.builder("processor.records.in")
                         .description("aircraft.raw에서 읽은 레코드 수(검증 전)")
+                        .register(registry);
+        this.ingestClamped =
+                Counter.builder("processor.ingest.clamped")
+                        .description("ts_ingest_ms가 파티션 시각보다 너무 앞서 stream time 대신 파티션 시각을 쓴 레코드 수")
                         .register(registry);
         // 한 번도 안 일어난 사유도 0으로 보이게 미리 등록
         for (DlqReason reason : DlqReason.values()) {
@@ -71,6 +76,10 @@ public class TrackProcessorMetrics {
                 .description("dlq로 보낸 레코드 수")
                 .tag("reason", reason.name())
                 .register(registry);
+    }
+
+    public void recordIngestClamped() {
+        ingestClamped.increment();
     }
 
     public void recordTombstone() {

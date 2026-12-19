@@ -46,6 +46,7 @@ class TrackProcessorTest {
     private static final long EVENT_MS = 1_700_000_000_000L;
     private static final long INGEST_MS = EVENT_MS + 1000;
     private static final long MIN_MS = 60_000L;
+    private static final long DAY_MS = 24 * 60 * MIN_MS;
 
     @TempDir Path stateDir;
 
@@ -1469,5 +1470,51 @@ class TrackProcessorTest {
         send(airborne("bbbbbb", INGEST_MS + 5 * MIN_MS, null));
 
         assertThat(eventCount(EventType.SIGNAL_LOST)).isEqualTo(1);
+    }
+
+    // ---- ts_ingest_ms 가드 ----
+
+    @Test
+    void 도착_시각_대체_지표는_처음에_0이다() {
+        assertThat(counter("processor.ingest.clamped")).isZero();
+    }
+
+    @Test
+    void 먼_미래의_ts_ingest_ms는_stream_time을_밀지_않아_다른_키가_정리되지_않는다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 2 * DAY_MS, "KAL456"));
+
+        assertThat(tombstonesOf("aaaaaa")).isEmpty();
+        assertThat(signalLostOf("aaaaaa")).isEmpty();
+        assertThat(ctxOf("aaaaaa")).isNotNull();
+        assertThat(counter("processor.ingest.clamped")).isEqualTo(1.0);
+    }
+
+    @Test
+    void 대체된_뒤에도_같은_키의_정상_레코드는_처리된다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + 2 * DAY_MS, "KAL456"));
+        send(airborne("aaaaaa", INGEST_MS + MIN_MS, "KAL123"));
+
+        assertThat(ctxOf("aaaaaa").lastTsEventMs()).isEqualTo(INGEST_MS + MIN_MS - 1000);
+        assertThat(tombstonesOf("aaaaaa")).isEmpty();
+    }
+
+    @Test
+    void 기준_이내로_앞선_값은_stream_time을_진행시킨다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + DAY_MS - MIN_MS, "KAL456"));
+
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+        assertThat(counter("processor.ingest.clamped")).isZero();
+    }
+
+    @Test
+    void 기준과_정확히_같게_앞선_값도_그대로_쓴다() {
+        send(airborne("aaaaaa", INGEST_MS, "KAL123"));
+        send(airborne("bbbbbb", INGEST_MS + DAY_MS, "KAL456"));
+
+        assertThat(tombstonesOf("aaaaaa")).hasSize(1);
+        assertThat(counter("processor.ingest.clamped")).isZero();
     }
 }

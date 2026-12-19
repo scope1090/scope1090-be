@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.record.TimestampType;
@@ -138,5 +139,31 @@ class IngestTimestampExtractorTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IngestTimestampExtractor(-1L))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 파티션_시각으로_대체하면_콜백을_한_번_부른다() {
+        AtomicInteger clamped = new AtomicInteger();
+        IngestTimestampExtractor counting =
+                new IngestTimestampExtractor(MAX_JUMP_MS, clamped::incrementAndGet);
+
+        long result = counting.extract(record(reportJson()), INGEST_MS - MAX_JUMP_MS - 1L);
+
+        assertThat(result).isEqualTo(INGEST_MS - MAX_JUMP_MS - 1L);
+        assertThat(clamped.get()).isEqualTo(1);
+    }
+
+    @Test
+    void 대체하지_않으면_콜백을_부르지_않는다() {
+        AtomicInteger clamped = new AtomicInteger();
+        IngestTimestampExtractor counting =
+                new IngestTimestampExtractor(MAX_JUMP_MS, clamped::incrementAndGet);
+
+        counting.extract(record(reportJson()), -1L);
+        counting.extract(record(reportJson()), INGEST_MS - MAX_JUMP_MS);
+        counting.extract(record(reportJson()), INGEST_MS + 5_000L);
+        counting.extract(record("not json"), INGEST_MS);
+
+        assertThat(clamped.get()).isZero();
     }
 }

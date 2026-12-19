@@ -17,7 +17,7 @@ import org.teamerum.processor.config.ProcessorProperties.Validation;
 class ProcessorPropertiesTest {
 
     private static Validation validation() {
-        return new Validation(1800.0, 3, -1500, 60000, 1500.0, 5000L);
+        return new Validation(1800.0, 3, -1500, 60000, 1500.0, 5000L, 86_400_000L);
     }
 
     private static Lateness lateness() {
@@ -133,23 +133,33 @@ class ProcessorPropertiesTest {
 
     @Test
     void 고도_하한이_상한_이상이거나_없으면_거부한다() {
-        assertThatThrownBy(() -> new Validation(1800.0, 3, 60000, 60000, 1500.0, 5000L))
+        assertThatThrownBy(
+                        () -> new Validation(1800.0, 3, 60000, 60000, 1500.0, 5000L, 86_400_000L))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Validation(1800.0, 3, null, 60000, 1500.0, 5000L))
+        assertThatThrownBy(() -> new Validation(1800.0, 3, null, 60000, 1500.0, 5000L, 86_400_000L))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, null, 1500.0, 5000L))
+        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, null, 1500.0, 5000L, 86_400_000L))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void 순간이동_횟수와_속도_상한과_허용치가_양수가_아니면_거부한다() {
-        assertThatThrownBy(() -> new Validation(0.0, 3, -1500, 60000, 1500.0, 5000L))
+        assertThatThrownBy(() -> new Validation(0.0, 3, -1500, 60000, 1500.0, 5000L, 86_400_000L))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Validation(1800.0, 0, -1500, 60000, 1500.0, 5000L))
+        assertThatThrownBy(
+                        () -> new Validation(1800.0, 0, -1500, 60000, 1500.0, 5000L, 86_400_000L))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, 60000, 0.0, 5000L))
+        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, 60000, 0.0, 5000L, 86_400_000L))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, 60000, 1500.0, 0L))
+        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, 60000, 1500.0, 0L, 86_400_000L))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 도착_시각_점프_허용치가_양수가_아니면_거부한다() {
+        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, 60000, 1500.0, 5000L, 0L))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Validation(1800.0, 3, -1500, 60000, 1500.0, 5000L, -1L))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
