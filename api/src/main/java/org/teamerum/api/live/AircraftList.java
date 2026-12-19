@@ -39,7 +39,7 @@ public record AircraftList(
         return new AircraftList(streamNowMs, views.size(), matched.size() > limit, views);
     }
 
-    private static boolean highEnough(AircraftState state, Integer minAltFt) {
+    static boolean highEnough(AircraftState state, Integer minAltFt) {
         return minAltFt == null || (state.altBaroFt() != null && state.altBaroFt() >= minAltFt);
     }
 
