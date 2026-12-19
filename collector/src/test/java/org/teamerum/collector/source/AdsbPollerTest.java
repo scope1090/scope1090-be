@@ -90,6 +90,19 @@ class AdsbPollerTest {
     }
 
     @Test
+    void replay면_ts_ingest는_수신_시각이_아니라_응답의_now다() {
+        when(adapter.fetch(C0)).thenReturn(ok("adsb_fi_circle0.json"));
+        when(adapter.fetch(C1)).thenReturn(ok("adsb_fi_circle1.json"));
+
+        PollResult result = pollerFor("replay").pollOnce();
+
+        assertThat(result.reports())
+                .isNotEmpty()
+                .allMatch(r -> r.tsIngestMs() != INGEST)
+                .allMatch(r -> r.tsEventMs() <= r.tsIngestMs());
+    }
+
+    @Test
     void 겹치는_항공기는_ts_event가_큰_원_1의_값이_남는다() {
         when(adapter.fetch(C0)).thenReturn(ok("adsb_fi_circle0.json"));
         when(adapter.fetch(C1)).thenReturn(ok("adsb_fi_circle1.json"));
