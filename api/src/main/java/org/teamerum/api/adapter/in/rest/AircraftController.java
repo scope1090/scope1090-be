@@ -1,11 +1,13 @@
 package org.teamerum.api.adapter.in.rest;
 
+import java.util.List;
 import java.util.regex.Pattern;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.teamerum.api.live.AircraftList;
+import org.teamerum.api.live.AircraftSearchResult;
 import org.teamerum.api.live.AircraftView;
 import org.teamerum.api.live.LiveIndex;
 import org.teamerum.api.port.AircraftReader;
@@ -14,6 +16,9 @@ import org.teamerum.common.geo.Bbox;
 @RestController
 class AircraftController {
 
+    private static final int MIN_QUERY = 2;
+    private static final int MAX_QUERY = 8;
+    private static final int SEARCH_LIMIT = 20;
     private static final Pattern ICAO24 = Pattern.compile("[0-9a-f]{6}");
     private static final int DEFAULT_LIMIT = 1000;
     private static final int MAX_LIMIT = 5000;
@@ -35,6 +40,20 @@ class AircraftController {
         return reader.find(icao24)
                 .map(state -> AircraftView.of(state, streamNowMs))
                 .orElseThrow(() -> ApiException.notFound("aircraft not found"));
+    }
+
+    @GetMapping("/api/v1/aircraft/search")
+    AircraftSearchResult search(@RequestParam(name = "q", required = false) String q) {
+        if (q == null || q.length() < MIN_QUERY || q.length() > MAX_QUERY) {
+            throw ApiException.invalidParameter(
+                    "q", "q must be " + MIN_QUERY + " to " + MAX_QUERY + " characters");
+        }
+        long streamNowMs = readyStreamNowMs();
+        List<AircraftView> views =
+                index.search(q, SEARCH_LIMIT).stream()
+                        .map(state -> AircraftView.of(state, streamNowMs))
+                        .toList();
+        return new AircraftSearchResult(streamNowMs, views.size(), views);
     }
 
     @GetMapping("/api/v1/aircraft")

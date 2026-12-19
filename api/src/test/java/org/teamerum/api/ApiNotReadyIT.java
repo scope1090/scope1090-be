@@ -34,6 +34,17 @@ class ApiNotReadyIT {
         }
     }
 
+    @Test
+    void 준비_전_검색은_503_NOT_READY다() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var response = get(client, "/api/v1/aircraft/search?q=kal");
+
+            assertThat(response.statusCode()).isEqualTo(503);
+            var error = Json.mapper().readTree(response.body()).get("error");
+            assertThat(error.get("code").asString()).isEqualTo("NOT_READY");
+        }
+    }
+
     private HttpResponse<String> get(HttpClient client, String path) throws Exception {
         return client.send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
