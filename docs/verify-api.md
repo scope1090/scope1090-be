@@ -1,6 +1,6 @@
 # api 단독 확인
 
-다른 앱 없이 `aircraft.state`에 직접 발행해 상태 복원과 `GET /api/v1/status`를, Redis에 직접 저장해 `GET /api/v1/aircraft/{icao24}`를 확인한다.
+다른 앱 없이 `aircraft.state`에 직접 발행해 상태 복원과 `GET /api/v1/status`를, Redis에 직접 저장해 `GET /api/v1/aircraft`와 `GET /api/v1/aircraft/{icao24}`를 확인한다.
 
 ## 준비
 
@@ -44,6 +44,29 @@ curl -s localhost:8080/api/v1/aircraft/71be98   # 200, age_sec, stale, quality �
 curl -s localhost:8080/api/v1/aircraft/71BE98   # 400 INVALID_PARAMETER
 docker exec scope1090-redis redis-cli DEL ac:71be98
 curl -s localhost:8080/api/v1/aircraft/71be98   # 404 NOT_FOUND
+```
+
+## 영역 내 항공기
+
+`aircraft.state`에 상태가 하나 이상 있어야 한다(위 "상태 반영"). 71be98을 조회 인덱스까지 저장하고, 71be97은 `lat` 없이 저장해 깨진 상태로 둔다.
+
+```bash
+docker exec scope1090-redis redis-cli HSET ac:71be98 schema_version 1 icao24 71be98 lat 37.5 lon 126.5 \
+  ts_event_ms 1000 ts_ingest_ms 1000 source adsb_fi first_seen_ms 1 phase CRUISE flags ""
+docker exec scope1090-redis redis-cli GEOADD geo:aircraft 126.5 37.5 71be98
+docker exec scope1090-redis redis-cli HSET ac:71be97 schema_version 1 icao24 71be97 lon 131.5 \
+  ts_event_ms 1000 ts_ingest_ms 1000 source adsb_fi first_seen_ms 1 phase CRUISE flags ""
+docker exec scope1090-redis redis-cli GEOADD geo:aircraft 131.5 38.5 71be97
+
+q='localhost:8080/api/v1/aircraft'
+curl -s "$q?min_lat=33&min_lon=124&max_lat=39&max_lon=132"                  # 200, count>0, 71be97은 빠지고 error 로그
+curl -s "$q?min_lat=38.49&min_lon=131.49&max_lat=38.51&max_lon=131.51"      # 500 INTERNAL_ERROR (읽은 상태가 전부 깨짐)
+curl -s "$q?min_lat=33&min_lon=124&max_lat=39&max_lon=132&min_alt_ft=0"     # 200, 고도가 없는 71be98 제외
+curl -s "$q?min_lat=39&min_lon=124&max_lat=33&max_lon=132"                  # 400 INVALID_BBOX
+curl -s "$q?min_lat=33&min_lon=124&max_lat=39"                              # 400 INVALID_PARAMETER
+
+docker exec scope1090-redis redis-cli DEL ac:71be98 ac:71be97
+docker exec scope1090-redis redis-cli ZREM geo:aircraft 71be98 71be97
 ```
 
 ## tombstone

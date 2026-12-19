@@ -22,6 +22,10 @@ class ApiException extends RuntimeException {
                 HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", message, Map.of("param", param));
     }
 
+    static ApiException invalidBbox(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BBOX", message, null);
+    }
+
     static ApiException notFound(String message) {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message, null);
     }
