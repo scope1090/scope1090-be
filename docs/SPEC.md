@@ -32,6 +32,7 @@
 | 2.8 | 2026-12-15 | api가 반영할 수 없는 상태 메시지는 로그만 남김(D25), /status 응답 필드(D26). 9.5.1, 9.5.2 반영 |
 | 2.9 | 2026-12-16 | 항공기 조회 REST 1·2의 조회 방식, 응답, 오류 규칙(D27). 9.5.2 반영 |
 | 2.10 | 2026-12-16 | WebSocket 구독의 상한 처리와 오류 규칙(D28). 9.5.3 반영 |
+| 2.11 | 2026-12-19 | 복원할 수 없는 Redis 상태의 처리(D29), WebSocket 허용 출처와 느린 클라이언트 판정(D30), 프론트를 `scope1090-fe`로 변경(D31). 2, 3, 9.5.1, 9.5.2, 9.5.3, 9.5.4, 10, 13장 반영 |
 
 ---
 
@@ -79,7 +80,7 @@
 | 관측        | Micrometer + Prometheus + Grafana, kafka-exporter                                                                                                      |
 | 테스트       | JUnit 5, AssertJ, Testcontainers(Kafka, Redis, MySQL), ArchUnit, `TopologyTestDriver`                                                                  |
 | 포맷/품질     | Spotless(google-java-format), Lombok 미사용(record 사용)                                                                                                    |
-| 프론트       | 정적 `index.html` 1장 (MapLibre GL JS + deck.gl, CDN)                                                                                                     |
+| 프론트       | `scope1090-fe` 저장소 (Vue 3, Vite, MapLibre GL JS + deck.gl, D31)                                                                                         |
 | (P5) LLM  | Anthropic Messages API (도구 호출)                                                                                                                         |
 | (P6) 인증   | Spring Security 6, MySQL (D5)                                                                                                                          |
 
@@ -94,7 +95,7 @@ scope1090/
 ├─ collector/     # org.teamerum.collector: source/(SourceAdapter, AdsbAdapter), kafka/ReportPublisher, config/   (port 8081)
 ├─ processor/     # org.teamerum.processor: domain/(Validator, PhaseClassifier, GeofenceRule, EventRule, TrackContext — 순수 Java), topology/(TopologyConfig, TrackProcessor), config/   (port 8082)
 ├─ sink/          # org.teamerum.sink: port/(TrackPointWriter, EventWriter, StateWriter), adapter/in/kafka/*Listener, adapter/out/mysql/(Mysql*Writer, PartitionManager), adapter/out/redis/RedisStateWriter   (port 8083)
-├─ api/           # org.teamerum.api: port/(TrackPointReader, EventReader, AircraftReader), adapter/in/(rest, ws, kafka), adapter/out/(mysql, redis), live/(LiveIndex, CellIndex), auth/(P6, 레이어드), static/index.html, (P5) agent   (port 8080)
+├─ api/           # org.teamerum.api: port/(TrackPointReader, EventReader, AircraftReader), adapter/in/(rest, ws, kafka), adapter/out/(mysql, redis), live/(LiveIndex, CellIndex), auth/(P6, 레이어드), (P5) agent   (port 8080)
 ├─ infra/
 │  ├─ docker-compose.yml           # Kafka(KRaft), Kafka UI, Redis, MySQL, (Prometheus, Grafana)
 │  ├─ mysql/init/*.sql             # infra/mysql/init/01_schema.sql 에서 복사/연결
@@ -694,7 +695,7 @@ return 1
 
 #### 9.5.1 구성
 
-- `server.address=127.0.0.1`(로컬 전용), 포트 8080. 정적 파일 `src/main/resources/static/index.html`.
+- `server.address=127.0.0.1`(로컬 전용), 포트 8080. 정적 파일은 제공하지 않는다(프론트는 `scope1090-fe`, D31).
 - 스타트업 시 `aircraft.state`를 **earliest부터** 읽어 메모리 인덱스(`LiveIndex`)를 구축한다. 최신 오프셋까지 따라잡기 전에는 `/actuator/health/readiness`가
   DOWN, WebSocket 구독은 거부(`NOT_READY`).
 - 반영할 수 없는 레코드는 로그를 남기고 건너뛰며 DLQ로 보내지 않는다(D25).
@@ -731,7 +732,8 @@ return 1
 - 구현: Redis `GEOSEARCH geo:aircraft FROMLONLAT {cx} {cy} BYBOX {w} {h} km`(`{w}`, `{h}`는 bbox 전체를 덮는 크기, `COUNT` 없음) → 결과 icao24를
   파이프라인으로 `HGETALL` → 정확한 bbox/고도로 재필터 → bbox 중심에서 가까운 순으로 `limit`건. 날짜변경선(`min_lon > max_lon`)은 두 영역으로 나눠 조회 후 합친다.
 - `truncated`는 조건에 맞는 건수가 `limit`을 넘으면 `true`, `count`는 응답에 담은 건수다.
-- `min_alt_ft`는 `alt_baro_ft`와 비교하며, 지정하면(0 포함) `alt_baro_ft`가 없는 항공기는 제외한다. WebSocket 구독도 같다.
+- `min_alt_ft`는 정수만 받고 `alt_baro_ft`와 비교하며, 지정하면(0 포함) `alt_baro_ft`가 없는 항공기는 제외한다. WebSocket 구독도 같다.
+- Redis 상태를 복원할 수 없는 항공기(필수 필드 누락, 잘못된 값, 해시가 아닌 키)는 error 로그를 남기고 목록에서 제외한다. `GEOSEARCH` 후보로 읽은 상태가 하나도 복원되지 않으면 500 `INTERNAL_ERROR`다(D29).
 
 ```json
 {
@@ -889,14 +891,15 @@ return 1
 - 상태 업데이트 처리: 항공기의 이전 셀/새 셀 구독 세션이 후보이다. 후보 세션마다 정확한 bbox/고도 포함 여부를 판정해, 포함이면 `pending upsert` + `visible 추가`,
   비포함이고 `visible`에 있으면 `pending remove` + `visible 제거`. tombstone이면 `visible` 보유 세션에 remove.
 - 같은 항공기의 pending 변경은 **마지막 값만** 유지(자연스러운 합치기)한다.
-- 느린 클라이언트: 송신 큐가 5초 이상 막히면 세션을 종료한다(`api_ws_slow_closed_total`).
+- 느린 클라이언트: `snapshot`·`delta` 송신이 5초(`api.ws.send-time-limit-ms`) 이상 끝나지 않거나 송신 버퍼가 `api.ws.buffer-size-limit-bytes`를 넘으면 세션을 종료한다(`api_ws_slow_closed_total`). flush 주기마다 확인하므로 종료는 5~6초 사이다(D30).
+- 허용 출처: `api.ws.allowed-origin-patterns`(기본 `http://localhost:*`, `http://127.0.0.1:*`). 그 밖의 `Origin`은 403이다(D30).
 - `snapshot`은 `max_results` 초과 시 `truncated=true`. 선택 기준은 icao24 사전순으로 고정한다(결정적).
 - `delta`: `visible`이 `max_results`이면 새 항공기를 추가하지 않는다. `visible`에 있는 항공기의 upsert와 remove는 계속 보낸다(D28).
 - 인스턴스 ID는 시작 시 UUID로 생성해 컨슈머 그룹 ID에 사용한다.
 
-#### 9.5.4 정적 페이지 `index.html` (프론트 자동 생성 지침)
+#### 9.5.4 프론트 (`scope1090-fe`)
 
-프론트는 **생성 후 수정하지 않는다**. 아래 요구만 만족시키면 된다(프레임워크 없음, CDN 로드 허용).
+프론트는 별도 저장소 `scope1090-fe`(D31)에서 개발하며 api는 정적 페이지를 제공하지 않는다. 개발 서버는 `/api`, `/ws`를 api로 프록시한다. 화면은 아래 요구를 만족시킨다.
 
 - 전체 화면 지도, 초기 중심 (36.5, 127.8) 줌 6. MapLibre GL JS + deck.gl(`MapboxOverlay`). 스타일 URL은 쿼리 `?style=`로 교체 가능하며 기본값은
   MapLibre 데모 스타일.
@@ -940,7 +943,7 @@ sink:
 # api (8080)
 server.address: 127.0.0.1
 api:
-  ws: { flush-interval-ms: 1000, max-results-cap: 3000 }
+  ws: { flush-interval-ms: 1000, send-time-limit-ms: 5000, buffer-size-limit-bytes: 8388608, allowed-origin-patterns: "http://localhost:*,http://127.0.0.1:*" }
   track: { max-range-hours: 24 }
 ```
 
@@ -987,7 +990,7 @@ api:
 ### P1. MVP 한 줄 연결 (약 1~2주)
 
 - collector(adsb.fi 어댑터) → raw 발행. processor **최소 버전**: 검증 + 통과 → clean/state 발행(중복·이벤트 로직은 P3), tombstone과 ctx 정리(`ctx.retention-ms`) 주기 작업
-- sink-redis(Lua 업서트), api(REST 1·2·7, WebSocket, index.html 생성)
+- sink-redis(Lua 업서트), api(REST 1·2·7, WebSocket), 프론트(`scope1090-fe`)
 - **DoD**: 브라우저(`http://localhost:8080`)에서 한국 상공 항공기가 표시되고
   갱신된다. `curl "localhost:8080/api/v1/aircraft?min_lat=33&min_lon=124&max_lat=39&max_lon=132"` 가 `count>0`.
 
