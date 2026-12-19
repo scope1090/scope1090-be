@@ -35,6 +35,14 @@ class ApiException extends RuntimeException {
                 HttpStatus.SERVICE_UNAVAILABLE, "NOT_READY", "index warming up", null);
     }
 
+    static ApiException airportDataUnavailable() {
+        return new ApiException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "UPSTREAM_UNAVAILABLE",
+                "airport data unavailable",
+                null);
+    }
+
     HttpStatus status() {
         return status;
     }
