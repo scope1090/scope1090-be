@@ -108,6 +108,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
                     return;
                 }
                 case TOO_LATE -> {
+                    metrics.recordTooLate();
                     toDlq(
                             record,
                             DlqReason.TOO_LATE,

@@ -22,6 +22,10 @@ class TrackProcessorMetricsTest {
         return registry.get("processor.dropped").tag("reason", reason.name()).counter().count();
     }
 
+    private double late(String outcome) {
+        return registry.get("processor.late").tag("outcome", outcome).counter().count();
+    }
+
     @Test
     void 시작하면_입력_건수는_0이고_모든_제외_사유_카운터가_0으로_등록된다() {
         assertThat(registry.get("processor.records.in").counter().count()).isZero();
@@ -88,7 +92,8 @@ class TrackProcessorMetricsTest {
     @Test
     void 시작하면_중복과_늦은_점_수가_0으로_등록된다() {
         assertThat(registry.get("processor.duplicates").counter().count()).isZero();
-        assertThat(registry.get("processor.late").counter().count()).isZero();
+        assertThat(late("clean")).isZero();
+        assertThat(late("too_late")).isZero();
     }
 
     @Test
@@ -98,7 +103,17 @@ class TrackProcessorMetricsTest {
         metrics.recordLate();
 
         assertThat(registry.get("processor.duplicates").counter().count()).isEqualTo(2.0);
-        assertThat(registry.get("processor.late").counter().count()).isEqualTo(1.0);
+        assertThat(late("clean")).isEqualTo(1.0);
+        assertThat(late("too_late")).isZero();
+    }
+
+    @Test
+    void 너무_늦은_점은_late의_too_late_라벨로_센다() {
+        metrics.recordTooLate();
+        metrics.recordTooLate();
+
+        assertThat(late("too_late")).isEqualTo(2.0);
+        assertThat(late("clean")).isZero();
     }
 
     @Test

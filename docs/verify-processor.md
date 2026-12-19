@@ -18,7 +18,7 @@ cd ..
 
 ```bash
 curl -s localhost:8082/actuator/health                 # {"status":"UP",...}
-curl -s localhost:8082/actuator/prometheus | grep -E "^processor_(records_in|tombstones|store_size|dropped)"
+curl -s localhost:8082/actuator/prometheus | grep -E "^processor_(records_in|tombstones|store_size|dropped|duplicates|late)"
 ```
 
 Windows Git Bash에서 `docker exec`에 `/opt/...` 경로를 쓸 때는 명령 앞에 `MSYS_NO_PATHCONV=1`을 붙인다. 붙이지 않으면 경로가 `C:/Program Files/Git/opt/...`로 바뀌어 `no such file or directory`가 난다.
@@ -81,6 +81,8 @@ curl -s localhost:8082/actuator/prometheus | grep -E "^processor_(records_in|tom
 
 - `processor_records_in_total`: 처리한 입력 건수(정상과 DLQ행 모두)
 - `processor_dropped_total{reason}`: 사유별 DLQ 건수. 입력 = clean 건수 + DLQ 건수
+- `processor_duplicates_total`: 직전과 같은 `ts_event_ms`라 출력 없이 버린 중복 점 수
+- `processor_late_total{outcome}`: 순서가 뒤바뀐 점 수. `clean`은 `late=true`로 clean만 발행한 점, `too_late`는 한도(`lateness.max-ms`)를 넘어 DLQ(`TOO_LATE`)로 간 점
 - `processor_tombstones_total`: 발행한 tombstone 수
 - `processor_store_size`: 주기 작업 때 센 `track-ctx` 키 수(태스크별 합)
 

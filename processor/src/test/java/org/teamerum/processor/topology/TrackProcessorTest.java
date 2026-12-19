@@ -281,6 +281,10 @@ class TrackProcessorTest {
         return registry.get(name).counter().count();
     }
 
+    private double late(String outcome) {
+        return registry.get("processor.late").tag("outcome", outcome).counter().count();
+    }
+
     private AircraftReport pointAt(long eventOffsetMs, long ingestOffsetMs) {
         return base().tsEventMs(EVENT_MS + eventOffsetMs)
                 .tsIngestMs(INGEST_MS + ingestOffsetMs)
@@ -298,7 +302,7 @@ class TrackProcessorTest {
         assertThat(state.getQueueSize()).isEqualTo(1L);
         assertThat(dlq.isEmpty()).isTrue();
         assertThat(counter("processor.duplicates")).isEqualTo(1.0);
-        assertThat(counter("processor.late")).isZero();
+        assertThat(late("clean")).isZero();
     }
 
     @Test
@@ -316,7 +320,8 @@ class TrackProcessorTest {
         assertThat(cleaned.get(1).tsEventMs()).isEqualTo(EVENT_MS);
         assertThat(state.getQueueSize()).isEqualTo(1L);
         assertThat(dlq.isEmpty()).isTrue();
-        assertThat(counter("processor.late")).isEqualTo(1.0);
+        assertThat(late("clean")).isEqualTo(1.0);
+        assertThat(late("too_late")).isZero();
         assertThat(counter("processor.duplicates")).isZero();
     }
 
@@ -350,7 +355,7 @@ class TrackProcessorTest {
         assertThat(clean.getQueueSize()).isEqualTo(2L);
         assertThat(state.getQueueSize()).isEqualTo(1L);
         assertThat(dlq.isEmpty()).isTrue();
-        assertThat(counter("processor.late")).isEqualTo(1.0);
+        assertThat(late("clean")).isEqualTo(1.0);
     }
 
     @Test
@@ -362,7 +367,8 @@ class TrackProcessorTest {
         assertThat(dropped(DlqReason.TOO_LATE)).isEqualTo(1.0);
         assertThat(clean.getQueueSize()).isEqualTo(1L);
         assertThat(state.getQueueSize()).isEqualTo(1L);
-        assertThat(counter("processor.late")).isZero();
+        assertThat(late("clean")).isZero();
+        assertThat(late("too_late")).isEqualTo(1.0);
         assertThat(TrackContextCodec.deserialize(ctxStore().get("abc123")).lastTsEventMs())
                 .isEqualTo(EVENT_MS + 600_000);
     }
@@ -374,7 +380,7 @@ class TrackProcessorTest {
 
         assertThat(clean.getQueueSize()).isEqualTo(2L);
         assertThat(state.getQueueSize()).isEqualTo(2L);
-        assertThat(counter("processor.late")).isZero();
+        assertThat(late("clean")).isZero();
     }
 
     // ---- 실패 경로 ----
