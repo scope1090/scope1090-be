@@ -1,17 +1,11 @@
 package org.teamerum.api.agent.run;
 
-import org.teamerum.api.agent.prompt.ToolResultFormatter;
-import org.teamerum.api.agent.tool.CallIds;
-import org.teamerum.api.agent.tool.ToolRegistry;
-import org.teamerum.api.agent.tool.ToolResult;
-
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
-import org.teamerum.api.agent.AgentOutcome.Status;
 import org.teamerum.api.agent.llm.ContentBlock;
 import org.teamerum.api.agent.llm.LlmClient;
 import org.teamerum.api.agent.llm.LlmMessage;
@@ -19,6 +13,11 @@ import org.teamerum.api.agent.llm.LlmRequest;
 import org.teamerum.api.agent.llm.LlmResponse;
 import org.teamerum.api.agent.llm.StopReason;
 import org.teamerum.api.agent.llm.Usage;
+import org.teamerum.api.agent.prompt.ToolResultFormatter;
+import org.teamerum.api.agent.run.AgentOutcome.Status;
+import org.teamerum.api.agent.tool.CallIds;
+import org.teamerum.api.agent.tool.ToolRegistry;
+import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.common.Json;
 
 public class QueryAgent implements AgentRunner {

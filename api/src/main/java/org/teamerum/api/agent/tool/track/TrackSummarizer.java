@@ -1,11 +1,10 @@
 package org.teamerum.api.agent.tool.track;
 
-import org.teamerum.api.agent.tool.ToolInputs;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import org.teamerum.api.agent.tool.ToolInputs;
 import org.teamerum.api.track.TrackPoint;
 import org.teamerum.common.geo.GeoUtil;
 

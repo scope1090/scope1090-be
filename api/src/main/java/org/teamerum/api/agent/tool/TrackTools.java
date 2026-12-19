@@ -1,9 +1,8 @@
 package org.teamerum.api.agent.tool;
 
+import java.util.List;
 import org.teamerum.api.agent.tool.track.TrackSummarizer;
 import org.teamerum.api.agent.tool.track.TrackSummary;
-
-import java.util.List;
 import org.teamerum.api.port.TrackReader;
 import org.teamerum.api.port.TrackStoreUnavailableException;
 import org.teamerum.api.track.TrackPoint;

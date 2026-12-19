@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.teamerum.api.agent.AgentOutcome.Status;
 import org.teamerum.api.agent.llm.Usage;
+import org.teamerum.api.agent.run.AgentOutcome.Status;
 
 class AgentServiceTest {
 

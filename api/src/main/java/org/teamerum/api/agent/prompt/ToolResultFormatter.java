@@ -1,9 +1,8 @@
 package org.teamerum.api.agent.prompt;
 
-import org.teamerum.api.agent.tool.ToolResult;
-
 import java.util.List;
 import java.util.Map;
+import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.common.Json;
 
 public final class ToolResultFormatter {

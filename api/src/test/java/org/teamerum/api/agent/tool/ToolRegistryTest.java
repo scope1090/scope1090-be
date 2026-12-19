@@ -1,7 +1,5 @@
 package org.teamerum.api.agent.tool;
 
-import org.teamerum.api.agent.tool.track.TrackSummary;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
@@ -9,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.teamerum.api.agent.llm.ToolDefinition;
+import org.teamerum.api.agent.tool.track.TrackSummary;
 import org.teamerum.api.live.LiveIndex;
 import org.teamerum.api.port.TrackReader;
 import org.teamerum.api.track.TrackPoint;

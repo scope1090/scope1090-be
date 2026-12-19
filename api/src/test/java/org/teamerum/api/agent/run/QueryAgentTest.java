@@ -1,12 +1,5 @@
 package org.teamerum.api.agent.run;
 
-import org.teamerum.api.agent.tool.AircraftTools;
-import org.teamerum.api.agent.tool.AirportTools;
-import org.teamerum.api.agent.tool.EventTools;
-import org.teamerum.api.agent.tool.ToolRegistry;
-import org.teamerum.api.agent.tool.ToolStatus;
-import org.teamerum.api.agent.tool.TrackTools;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
@@ -19,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.teamerum.api.agent.AgentOutcome.Status;
 import org.teamerum.api.agent.llm.ContentBlock;
 import org.teamerum.api.agent.llm.LlmClient;
 import org.teamerum.api.agent.llm.LlmMessage;
@@ -27,6 +19,13 @@ import org.teamerum.api.agent.llm.LlmRequest;
 import org.teamerum.api.agent.llm.LlmResponse;
 import org.teamerum.api.agent.llm.StopReason;
 import org.teamerum.api.agent.llm.Usage;
+import org.teamerum.api.agent.run.AgentOutcome.Status;
+import org.teamerum.api.agent.tool.AircraftTools;
+import org.teamerum.api.agent.tool.AirportTools;
+import org.teamerum.api.agent.tool.EventTools;
+import org.teamerum.api.agent.tool.ToolRegistry;
+import org.teamerum.api.agent.tool.ToolStatus;
+import org.teamerum.api.agent.tool.TrackTools;
 import org.teamerum.api.live.LiveIndex;
 import org.teamerum.api.track.TrackPoint;
 

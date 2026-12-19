@@ -1,11 +1,10 @@
 package org.teamerum.api.agent.prompt;
 
-import org.teamerum.api.agent.tool.ToolResult;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.teamerum.api.TestStates;
+import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.api.live.AircraftView;
 import org.teamerum.common.model.AircraftState;
 
