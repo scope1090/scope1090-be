@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.teamerum.api.agent.run.AgentOutcome;
 import org.teamerum.api.agent.run.AgentReply;
 import org.teamerum.api.agent.run.AgentService;
-import org.teamerum.api.agent.run.ToolCallRecord;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 
 @RestController
 @ConditionalOnProperty(name = "agent.enabled", havingValue = "true")

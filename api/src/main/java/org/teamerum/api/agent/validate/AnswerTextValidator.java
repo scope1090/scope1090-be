@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.teamerum.api.agent.run.ToolCallRecord;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolStatus;
 
 public final class AnswerTextValidator {
@@ -33,9 +33,6 @@ public final class AnswerTextValidator {
 
     private static List<Violation> numbers(AgentAnswer answer, List<ToolCallRecord> okCalls) {
         Set<String> allowed = new HashSet<>();
-        for (AgentAnswer.Claim claim : answer.claims()) {
-            addValue(allowed, claim.value());
-        }
         for (ToolCallRecord call : okCalls) {
             addTree(allowed, ResultData.of(call), null);
         }

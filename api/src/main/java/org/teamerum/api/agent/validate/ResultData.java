@@ -2,7 +2,7 @@ package org.teamerum.api.agent.validate;
 
 import java.util.Map;
 import org.teamerum.api.agent.prompt.ToolResultFormatter;
-import org.teamerum.api.agent.run.ToolCallRecord;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 
 final class ResultData {
 

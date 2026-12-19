@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.teamerum.api.agent.run.ToolCallRecord;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.api.agent.validate.AgentAnswer.Claim;
 import org.teamerum.api.agent.validate.Violation.Code;

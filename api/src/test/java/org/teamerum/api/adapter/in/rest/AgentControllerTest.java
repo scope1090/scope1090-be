@@ -19,7 +19,7 @@ import org.teamerum.api.agent.run.AgentRunner;
 import org.teamerum.api.agent.run.AgentService;
 import org.teamerum.api.agent.run.QuestionCache;
 import org.teamerum.api.agent.run.SlidingWindowLimiter;
-import org.teamerum.api.agent.run.ToolCallRecord;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
 
 class AgentControllerTest {
