@@ -361,7 +361,7 @@ state.dir=./build/streams-state
 default.timestamp.extractor=org.teamerum.processor.topology.IngestTimestampExtractor
 ```
 
-`IngestTimestampExtractor`는 값의 `ts_ingest_ms`를 레코드 타임스탬프로 반환한다(파싱 실패 시 Kafka 레코드 타임스탬프). 이 값이 곧 **stream time**이 된다.
+`IngestTimestampExtractor`는 값의 `ts_ingest_ms`를 레코드 타임스탬프로 반환한다(파싱 실패 시 Kafka 레코드 타임스탬프). 이 값이 곧 **stream time**이 된다. 단, 값이 직전 파티션 시각보다 `validation.max-ingest-jump-ms`(기본 24시간)를 넘게 앞서면 파티션 시각을 대신 반환해 stream time이 한 번에 밀리지 않게 한다(경고 로그와 `processor_ingest_clamped_total`). 정상적인 긴 중단 뒤에도 이 값을 넘으면 stream time이 멈출 수 있으며, 이때는 processor를 재기동해 상태를 초기화한다.
 
 ---
 
@@ -620,6 +620,7 @@ store 전체를 순회:
 | validation.alt-min-ft / alt-max-ft                  | -1500 / 60000                |
 | validation.speed-max-kt                             | 1500                         |
 | validation.future-skew-ms                           | 5000                         |
+| validation.max-ingest-jump-ms                       | 86400000                     |
 | lateness.max-ms                                     | 600000                       |
 | stale.signal-lost-ms                                | 300000                       |
 | stale.tombstone-ms                                  | 600000                       |
@@ -634,7 +635,7 @@ store 전체를 순회:
 
 #### 9.3.10 메트릭
 
-`processor_records_in_total`, `processor_dropped_total{reason}`, `processor_duplicates_total`, `processor_late_total{outcome=clean|too_late}`, `processor_events_total{type}`, `processor_tombstones_total`, `processor_store_size`(
+`processor_records_in_total`, `processor_dropped_total{reason}`, `processor_duplicates_total`, `processor_late_total{outcome=clean|too_late}`, `processor_events_total{type}`, `processor_tombstones_total`, `processor_ingest_clamped_total`, `processor_store_size`(
 게이지, 태스크별로 주기 작업 때 순회하며 센 키 수(삭제 후 남은 수)의 합. 다음 주기 작업 전까지는 갱신되지 않는다), 종단 지연 히스토그램 `pipeline_e2e_latency_seconds{stage="processor"}`.
 
 ### 9.4 sink
