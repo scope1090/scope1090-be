@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.teamerum.sink.adapter.out.mysql.PartitionMapper">
+
+    <select id="partitionNames" resultType="string">
+        SELECT PARTITION_NAME FROM information_schema.PARTITIONS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'track_points'
+            AND PARTITION_NAME IS NOT NULL
+        ORDER BY PARTITION_ORDINAL_POSITION
+    </select>
+
+    <update id="addPartitions">
+        ALTER TABLE track_points REORGANIZE PARTITION pmax INTO (
+        <foreach collection="partitions" item="partition" separator=",">
+            PARTITION ${partition.name} VALUES LESS THAN (${partition.lessThanMs})
+            COMMENT = '${partition.day} UTC'
+        </foreach>
+        , PARTITION pmax VALUES LESS THAN MAXVALUE)
+    </update>
+
+    <update id="dropPartition">
+        ALTER TABLE track_points DROP PARTITION ${name}
+    </update>
+</mapper>

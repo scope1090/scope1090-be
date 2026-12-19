@@ -96,3 +96,15 @@ docker exec scope1090-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot
 ```
 
 key `71be99`, 값 `{`를 발행하면 위의 DLQ 확인에서 `source_topic`이 `aircraft.clean`인 `PARSE_ERROR` 봉투가 나온다. 메트릭은 `sink="mysql"` 태그로 확인한다.
+
+## 파티션 관리
+
+sink-mysql을 시작하면 바로 한 번, 이후 매일 00:05 UTC에 `PartitionManager`가 실행된다. 오늘부터 7일 뒤(`sink.mysql.partition.ahead-days`)까지 파티션이 있도록 `pmax`를 쪼개 추가하고, 30일(`retention-days`)이 지난 파티션은 삭제한다. 이미 있으면 아무것도 하지 않는다.
+
+```bash
+docker exec scope1090-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N scope1090_data \
+  -e "SELECT partition_name FROM information_schema.partitions WHERE table_schema=\"scope1090_data\" AND table_name=\"track_points\" ORDER BY partition_ordinal_position"'
+curl -s localhost:8083/actuator/prometheus | grep sink_partition_errors_total
+```
+
+로그에 `track_points 파티션 추가: [...]`가 남고 목록 끝에 `pmax`가 있다. 실패하면 `sink_partition_errors_total`이 늘고 로그에 오류가 남지만 INSERT는 `pmax`로 계속 성공한다. 일부러 확인하려면 MySQL을 멈춘 뒤 sink를 시작한다.
