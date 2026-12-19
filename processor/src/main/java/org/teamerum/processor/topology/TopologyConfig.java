@@ -12,9 +12,11 @@ import org.teamerum.processor.config.AirportIndexLoader;
 import org.teamerum.processor.config.ProcessorProperties;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.CtxLifecycle;
+import org.teamerum.processor.domain.GeofenceRule;
 import org.teamerum.processor.domain.IdentityCarry;
 import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
+import org.teamerum.processor.domain.RapidDescentRule;
 import org.teamerum.processor.domain.ReportValidator;
 import org.teamerum.processor.domain.TeleportRule;
 
@@ -27,6 +29,8 @@ public final class TopologyConfig {
     public static final String SINK_STATE = "sink-state";
     public static final String SINK_EVENTS = "sink-events";
     public static final String SINK_DLQ = "sink-dlq";
+
+    private static final int RAPID_DESCENT_MIN_ALT_FT = 2000;
 
     private TopologyConfig() {}
 
@@ -65,6 +69,16 @@ public final class TopologyConfig {
                         props.validation().maxImpliedSpeedKt(),
                         props.validation().consecutiveTeleportLimit());
         IdentityCarry identityCarry = new IdentityCarry(props.ctx().callsignCarryMs());
+        GeofenceRule geofence =
+                new GeofenceRule(
+                        airports,
+                        props.geofence().enterKm(),
+                        props.geofence().exitKm(),
+                        props.geofence().altMaxFt());
+        int rapidDescentFpm = props.event().rapidDescentFpm();
+        RapidDescentRule rapidDescent =
+                new RapidDescentRule(
+                        rapidDescentFpm, rapidDescentFpm / 2, RAPID_DESCENT_MIN_ALT_FT);
         PhaseClassifier phaseClassifier =
                 new PhaseClassifier(
                         props.phase().climbFpm(),
@@ -90,6 +104,8 @@ public final class TopologyConfig {
                                 airports,
                                 props.takeoffAirportMatchKm(),
                                 props.landingAirportMatchKm(),
+                                geofence,
+                                rapidDescent,
                                 metrics),
                 SOURCE_RAW);
         topology.addStateStore(

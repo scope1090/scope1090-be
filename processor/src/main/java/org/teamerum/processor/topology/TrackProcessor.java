@@ -36,10 +36,13 @@ import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.domain.CorrectionResult;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.CtxLifecycle;
+import org.teamerum.processor.domain.EmergencySquawk;
+import org.teamerum.processor.domain.GeofenceRule;
 import org.teamerum.processor.domain.GroundTransition;
 import org.teamerum.processor.domain.IdentityCarry;
 import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
+import org.teamerum.processor.domain.RapidDescentRule;
 import org.teamerum.processor.domain.Rejection;
 import org.teamerum.processor.domain.ReportValidator;
 import org.teamerum.processor.domain.TeleportRule;
@@ -58,6 +61,8 @@ public final class TrackProcessor implements Processor<String, String, String, S
     private final AirportIndex airports;
     private final double takeoffMatchKm;
     private final double landingMatchKm;
+    private final GeofenceRule geofence;
+    private final RapidDescentRule rapidDescent;
     private final TrackProcessorMetrics metrics;
 
     private ProcessorContext<String, String> context;
@@ -79,6 +84,8 @@ public final class TrackProcessor implements Processor<String, String, String, S
             AirportIndex airports,
             double takeoffMatchKm,
             double landingMatchKm,
+            GeofenceRule geofence,
+            RapidDescentRule rapidDescent,
             TrackProcessorMetrics metrics) {
         this.validator = validator;
         this.orderRule = orderRule;
@@ -91,6 +98,8 @@ public final class TrackProcessor implements Processor<String, String, String, S
         this.airports = airports;
         this.takeoffMatchKm = takeoffMatchKm;
         this.landingMatchKm = landingMatchKm;
+        this.geofence = geofence;
+        this.rapidDescent = rapidDescent;
         this.metrics = metrics;
     }
 
@@ -176,6 +185,32 @@ public final class TrackProcessor implements Processor<String, String, String, S
         }
         Boolean onGround = corrected.report().onGround();
         Boolean previousOnGround = previous == null ? null : previous.lastOnGround();
+        AircraftReport observed = corrected.report();
+
+        String previousAirport = previous == null ? null : previous.inAirportIcao();
+        GeofenceRule.Decision fence =
+                geofence.evaluate(
+                        previousAirport,
+                        report.lat(),
+                        report.lon(),
+                        observed.altBaroFt(),
+                        onGround != null ? onGround : previousOnGround);
+        String currentAirport = previousAirport;
+        if (fence.kind() == GeofenceRule.Kind.ENTER) {
+            currentAirport = fence.airportIcao();
+        } else if (fence.kind() == GeofenceRule.Kind.EXIT) {
+            currentAirport = null;
+        }
+
+        String previousSquawk = previous == null ? null : previous.squawk();
+        Optional<String> emergency = EmergencySquawk.detect(previousSquawk, observed.squawk());
+
+        RapidDescentRule.Result descent =
+                rapidDescent.evaluate(
+                        previous != null && previous.rapidDescentActive(),
+                        observed.vrateFpm(),
+                        observed.altBaroFt());
+
         TrackContext updated =
                 next.lastTsEventMs(report.tsEventMs())
                         .lastLat(report.lat())
@@ -187,6 +222,9 @@ public final class TrackProcessor implements Processor<String, String, String, S
                         .lastCallsign(identity.lastCallsign())
                         .lastCallsignTsMs(identity.lastCallsignTsMs())
                         .lastRegistration(identity.lastRegistration())
+                        .inAirportIcao(currentAirport)
+                        .squawk(EmergencySquawk.carry(previousSquawk, observed.squawk()))
+                        .rapidDescentActive(descent.active())
                         .build();
         store.put(key, TrackContextCodec.serialize(updated));
 
@@ -200,6 +238,65 @@ public final class TrackProcessor implements Processor<String, String, String, S
         forward(record, key, state.withLate(false), TopologyConfig.SINK_CLEAN);
         forward(record, key, state, TopologyConfig.SINK_STATE);
         emitGroundTransition(record, previous, previousOnGround, onGround, identified);
+        emitGeofence(record, identified, fence);
+        emergency.ifPresent(code ->
+                emit(
+                        record,
+                        eventOf(
+                                EventType.EMERGENCY_SQUAWK,
+                                identified,
+                                null,
+                                Map.of("squawk", code))));
+        if (descent.emit()) {
+            emit(
+                    record,
+                    eventOf(
+                            EventType.RAPID_DESCENT,
+                            identified,
+                            null,
+                            Map.of("vrate_fpm", observed.vrateFpm())));
+        }
+    }
+
+    private void emitGeofence(
+            Record<String, String> input, AircraftReport current, GeofenceRule.Decision fence) {
+        if (fence.kind() == GeofenceRule.Kind.NONE) {
+            return;
+        }
+        EventType type =
+                fence.kind() == GeofenceRule.Kind.ENTER
+                        ? EventType.AIRPORT_ENTER
+                        : EventType.AIRPORT_EXIT;
+        Map<String, Object> details =
+                fence.distanceKm() == null ? null : Map.of("distance_km", fence.distanceKm());
+        emit(input, eventOf(type, current, fence.airportIcao(), details));
+    }
+
+    private static AircraftEvent eventOf(
+            EventType type,
+            AircraftReport current,
+            String airportIcao,
+            Map<String, Object> details) {
+        return AircraftEvent.of(
+                type,
+                current.icao24(),
+                current.callsign(),
+                current.tsEventMs(),
+                current.lat(),
+                current.lon(),
+                airportIcao,
+                details);
+    }
+
+    private void emit(Record<String, String> input, AircraftEvent event) {
+        context.forward(
+                new Record<>(
+                        event.icao24(),
+                        Json.toJson(event),
+                        input.timestamp(),
+                        copyHeaders(input.headers())),
+                TopologyConfig.SINK_EVENTS);
+        metrics.recordEvent(event.type());
     }
 
     private void emitGroundTransition(
@@ -222,24 +319,9 @@ public final class TrackProcessor implements Processor<String, String, String, S
             details = new LinkedHashMap<>();
             details.put("airport_match_km", match.get().distanceKm());
         }
-        AircraftEvent event =
-                AircraftEvent.of(
-                        type,
-                        current.icao24(),
-                        current.callsign(),
-                        current.tsEventMs(),
-                        current.lat(),
-                        current.lon(),
-                        match.map(m -> m.airport().ident()).orElse(null),
-                        details);
-        context.forward(
-                new Record<>(
-                        current.icao24(),
-                        Json.toJson(event),
-                        input.timestamp(),
-                        copyHeaders(input.headers())),
-                TopologyConfig.SINK_EVENTS);
-        metrics.recordEvent(type);
+        emit(
+                input,
+                eventOf(type, current, match.map(m -> m.airport().ident()).orElse(null), details));
     }
 
     private static AircraftReport withIdentity(
