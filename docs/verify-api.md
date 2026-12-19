@@ -114,6 +114,15 @@ curl -s "localhost:8080/api/v1/aircraft/c038a7/track?from_ms=0&to_ms=99999999999
 - `original_count`는 DB의 점 수, `segments`의 점 수 합은 `max_points` 이하이고 `simplified`가 `true`다. `simplify=false`이면 전부 나온다.
 - 시각을 생략하면 `to_ms`는 `stream_now_ms`, `from_ms`는 `to_ms`의 6시간 전이다. 이때 준비 전이면 503 `NOT_READY`다.
 - MySQL을 멈추면 503 `UPSTREAM_UNAVAILABLE`이다.
+## 검색
+
+```bash
+curl -s "localhost:8080/api/v1/aircraft/search?q=kal"    # 콜사인 접두 일치(대소문자 무시)
+curl -s "localhost:8080/api/v1/aircraft/search?q=71c5"   # icao24 접두 일치
+curl -s "localhost:8080/api/v1/aircraft/search?q=a"      # 400 INVALID_PARAMETER (q는 2~8자)
+```
+
+`aircraft`에 `AircraftView`가 icao24 순으로 최대 20건 나오고 `count`, `stream_now_ms`가 함께 온다. 준비 전에는 503 `NOT_READY`다.
 
 ## 메트릭
 

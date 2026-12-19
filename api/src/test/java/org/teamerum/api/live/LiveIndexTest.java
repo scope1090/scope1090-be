@@ -102,6 +102,26 @@ class LiveIndexTest {
         assertThat(subscription.drain().upsert()).hasSize(1);
     }
 
+    @Test
+    void 검색은_icao24과_콜사인_접두를_대소문자_구분_없이_찾고_icao24_순으로_자른다() {
+        index.apply(TestStates.named("71be02", "KAL123"));
+        index.apply(TestStates.named("71be01", "AAR9"));
+        index.apply(TestStates.named("4b1801", null));
+        index.apply(TestStates.named("71be03", "kal456"));
+
+        assertThat(index.search("KAL", 20))
+                .extracting(AircraftState::icao24)
+                .containsExactly("71be02", "71be03");
+        assertThat(index.search("71BE", 20))
+                .extracting(AircraftState::icao24)
+                .containsExactly("71be01", "71be02", "71be03");
+        assertThat(index.search("71be", 2))
+                .extracting(AircraftState::icao24)
+                .containsExactly("71be01", "71be02");
+        assertThat(index.search("4b18", 20)).hasSize(1);
+        assertThat(index.search("zz", 20)).isEmpty();
+    }
+
     private static final class MutableClock extends Clock {
         long now = 1_000_000;
 

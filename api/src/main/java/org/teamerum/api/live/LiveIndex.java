@@ -1,7 +1,9 @@
 package org.teamerum.api.live;
 
 import java.time.Clock;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,6 +47,20 @@ public class LiveIndex {
 
     public List<AircraftState> candidatesIn(Bbox bbox) {
         return cells.idsIn(bbox).stream().map(aircraft::get).filter(Objects::nonNull).toList();
+    }
+
+    public List<AircraftState> search(String prefix, int limit) {
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        return aircraft.values().stream()
+                .filter(state ->
+                        state.icao24().startsWith(lower)
+                                || (state.callsign() != null
+                                        && state.callsign()
+                                                .toLowerCase(Locale.ROOT)
+                                                .startsWith(lower)))
+                .sorted(Comparator.comparing(AircraftState::icao24))
+                .limit(limit)
+                .toList();
     }
 
     public Subscription.Snapshot subscribe(Subscription subscription) {

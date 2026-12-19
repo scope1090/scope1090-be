@@ -37,4 +37,30 @@ public final class TestStates {
                 List.of(),
                 null);
     }
+
+    public static AircraftState named(String icao24, String callsign) {
+        AircraftState base = state(icao24, 1_000);
+        return new AircraftState(
+                base.schemaVersion(),
+                icao24,
+                callsign,
+                base.registration(),
+                base.lat(),
+                base.lon(),
+                base.altBaroFt(),
+                base.altGeomFt(),
+                base.gsKt(),
+                base.trackDeg(),
+                base.vrateFpm(),
+                base.onGround(),
+                base.squawk(),
+                base.tsEventMs(),
+                base.tsIngestMs(),
+                base.source(),
+                base.sigType(),
+                base.firstSeenMs(),
+                base.phase(),
+                base.flags(),
+                base.late());
+    }
 }
