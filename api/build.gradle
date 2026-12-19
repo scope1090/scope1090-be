@@ -22,3 +22,23 @@ dependencies {
     testImplementation libs.archunit
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+tasks.named('test') {
+    useJUnitPlatform {
+        excludeTags 'agent-eval'
+    }
+}
+
+tasks.register('agentEval', Test) {
+    description = '실제 LLM으로 골든셋을 평가한다 (ANTHROPIC_API_KEY 필요, 호출 비용 발생)'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'agent-eval'
+    }
+    outputs.upToDateWhen { false }
+    testLogging {
+        showStandardStreams = true
+    }
+}

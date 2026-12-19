@@ -47,6 +47,14 @@ api:
     send-time-limit-ms: 5000
     buffer-size-limit-bytes: 8388608
     allowed-origin-patterns: http://localhost:*,http://127.0.0.1:*
+agent:
+  enabled: false
+  model: claude-sonnet-5-5
+  api-key: ${ANTHROPIC_API_KEY:}
+  base-url: https://api.anthropic.com
+  rate-limit-per-minute: 20
+  cache-ttl-ms: 60000
+  cache-max-entries: 100
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   configuration:
