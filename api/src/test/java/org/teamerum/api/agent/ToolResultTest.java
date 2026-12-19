@@ -35,9 +35,19 @@ class ToolResultTest {
     }
 
     @Test
+    void unavailable은_데이터_없이_unavailable_상태와_사유를_담는다() {
+        var result = ToolResult.unavailable("call_4", "index warming up");
+
+        assertThat(result.status()).isEqualTo(ToolStatus.UNAVAILABLE);
+        assertThat(result.data()).isNull();
+        assertThat(result.message()).isEqualTo("index warming up");
+    }
+
+    @Test
     void 상태는_응답에_쓰는_소문자_이름을_가진다() {
         assertThat(ToolStatus.OK.value()).isEqualTo("ok");
         assertThat(ToolStatus.NO_DATA.value()).isEqualTo("no_data");
         assertThat(ToolStatus.INVALID_INPUT.value()).isEqualTo("invalid_input");
+        assertThat(ToolStatus.UNAVAILABLE.value()).isEqualTo("unavailable");
     }
 }

@@ -13,4 +13,8 @@ public record ToolResult<T>(String callId, ToolStatus status, T data, String mes
     public static <T> ToolResult<T> invalidInput(String callId, String message) {
         return new ToolResult<>(callId, ToolStatus.INVALID_INPUT, null, message);
     }
+
+    public static <T> ToolResult<T> unavailable(String callId, String message) {
+        return new ToolResult<>(callId, ToolStatus.UNAVAILABLE, null, message);
+    }
 }
