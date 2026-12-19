@@ -1517,4 +1517,128 @@ class TrackProcessorTest {
         assertThat(tombstonesOf("aaaaaa")).hasSize(1);
         assertThat(counter("processor.ingest.clamped")).isZero();
     }
+
+    // ---- 편명 이어받기 ----
+
+    private static final long CALLSIGN_CARRY_MS = 600_000L;
+
+    private AircraftReport identifiedAt(
+            double lat, long offsetMs, String callsign, String registration) {
+        return base().lat(lat)
+                .tsEventMs(EVENT_MS + offsetMs)
+                .tsIngestMs(INGEST_MS + offsetMs)
+                .altBaroFt(10000)
+                .onGround(false)
+                .callsign(callsign)
+                .registration(registration)
+                .build();
+    }
+
+    private AircraftReport identifiedAt(long offsetMs, String callsign, String registration) {
+        return identifiedAt(37.5, offsetMs, callsign, registration);
+    }
+
+    private List<AircraftState> readStates(TestOutputTopic<String, String> topic) {
+        return topic.readValuesToList().stream()
+                .map(v -> Json.fromJson(v, AircraftState.class))
+                .toList();
+    }
+
+    @Test
+    void 편명이_없는_점은_한도_안의_직전_편명으로_clean과_state에_채워진다() {
+        send(identifiedAt(0, "KAL123", null));
+        send(identifiedAt(5 * MIN_MS, null, null));
+
+        assertThat(readStates(clean))
+                .extracting(AircraftState::callsign)
+                .containsExactly("KAL123", "KAL123");
+        assertThat(readStates(state))
+                .extracting(AircraftState::callsign)
+                .containsExactly("KAL123", "KAL123");
+    }
+
+    @Test
+    void 한도와_같은_간격이면_직전_편명을_채운다() {
+        send(identifiedAt(0, "KAL123", null));
+        send(identifiedAt(CALLSIGN_CARRY_MS, null, null));
+
+        assertThat(readStates(state))
+                .extracting(AircraftState::callsign)
+                .containsExactly("KAL123", "KAL123");
+    }
+
+    @Test
+    void 한도를_1ms_넘기면_채우지_않지만_보관_값은_남는다() {
+        send(identifiedAt(0, "KAL123", null));
+        send(identifiedAt(CALLSIGN_CARRY_MS + 1, null, null));
+
+        List<AircraftState> states = readStates(state);
+
+        assertThat(states.get(0).callsign()).isEqualTo("KAL123");
+        assertThat(states.get(1).callsign()).isNull();
+        assertThat(ctxOf("abc123").lastCallsign()).isEqualTo("KAL123");
+    }
+
+    @Test
+    void 한도를_넘긴_뒤_새_편명이_오면_다시_이어받는다() {
+        send(identifiedAt(0, "KAL123", null));
+        send(identifiedAt(CALLSIGN_CARRY_MS + 1, null, null));
+        send(identifiedAt(CALLSIGN_CARRY_MS + MIN_MS, "KAL456", null));
+        send(identifiedAt(CALLSIGN_CARRY_MS + 2 * MIN_MS, null, null));
+
+        assertThat(readStates(state))
+                .extracting(AircraftState::callsign)
+                .containsExactly("KAL123", null, "KAL456", "KAL456");
+    }
+
+    @Test
+    void 늦은_점의_편명은_보관_값을_바꾸지_않는다() {
+        send(identifiedAt(60_000, "KAL123", null));
+        send(identifiedAt(0, "OLD999", null));
+        send(identifiedAt(120_000, null, null));
+
+        TrackContext ctx = ctxOf("abc123");
+
+        assertThat(late("clean")).isEqualTo(1.0);
+        assertThat(ctx.lastCallsign()).isEqualTo("KAL123");
+        assertThat(ctx.lastCallsignTsMs()).isEqualTo(EVENT_MS + 60_000);
+        assertThat(readStates(state))
+                .extracting(AircraftState::callsign)
+                .containsExactly("KAL123", "KAL123");
+    }
+
+    @Test
+    void 보관된_값이_없으면_편명과_등록번호는_비어_있다() {
+        send(identifiedAt(0, null, null));
+        send(identifiedAt(MIN_MS, null, null));
+
+        List<AircraftState> states = readStates(state);
+
+        assertThat(states).extracting(AircraftState::callsign).containsOnlyNulls();
+        assertThat(states).extracting(AircraftState::registration).containsOnlyNulls();
+    }
+
+    @Test
+    void 등록번호는_편명_한도가_지나도_이어받는다() {
+        send(identifiedAt(0, "KAL123", "HL1234"));
+        send(identifiedAt(2 * CALLSIGN_CARRY_MS, null, null));
+
+        List<AircraftState> states = readStates(state);
+
+        assertThat(states.get(1).callsign()).isNull();
+        assertThat(states.get(1).registration()).isEqualTo("HL1234");
+    }
+
+    @Test
+    void 순간이동으로_보류된_점의_편명은_보관_값을_바꾸지_않는다() {
+        send(identifiedAt(0, "KAL123", null));
+        send(identifiedAt(41.5, 60_000, "TELE999", null));
+        send(identifiedAt(120_000, null, null));
+
+        assertThat(dropped(DlqReason.IMPLIED_SPEED_TOO_HIGH)).isEqualTo(1.0);
+        assertThat(ctxOf("abc123").lastCallsign()).isEqualTo("KAL123");
+        assertThat(readStates(state))
+                .extracting(AircraftState::callsign)
+                .containsExactly("KAL123", "KAL123");
+    }
 }
