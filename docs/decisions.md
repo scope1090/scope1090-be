@@ -159,3 +159,23 @@
 - **이유**: `delta`에 상한이 없으면 구독 후 시간이 지나면서 `max_results`를 넘을 수 있다. 매번 사전순 상위를 다시 고르는 방식은 상한 밖 항공기까지 추적해야 하고 보이던 항공기가 교체된다. `age_sec`, `stale`은 `stream_now_ms`로 계산한다(D27과 같음).
 - **알려진 한계**: `snapshot` 이후 보이는 집합은 icao24 사전순 상위와 달라질 수 있다. `delta`에는 `truncated`가 없어 `snapshot` 이후에 상한에 도달한 것은 클라이언트가 알 수 없다. bbox의 좌표 오류 코드는 WebSocket(`INVALID_BBOX`)과 REST(`INVALID_PARAMETER`, D27)가 다르다.
 - **영향**: api(WebSocket), 프론트(`scope1090-fe` 목 서버와 일부 다름), docs(SPEC 9.5.3). `common/model`, 토픽 변경 없음.
+
+## D29. 영역 조회에서 복원할 수 없는 Redis 상태의 처리 (2026-12-19)
+- **결정**: `GET /api/v1/aircraft`는 Redis 상태를 복원할 수 없는 항공기(필수 필드 누락, 잘못된 값, 해시가 아닌 키)를 error 로그를 남기고 목록에서 제외한다. `GEOSEARCH` 후보로 읽은 상태가 하나도 복원되지 않으면 500 `INTERNAL_ERROR`로 응답한다. 이 판정은 재필터 전 후보 기준이다. `min_alt_ft`는 정수만 받는다(D28과 같음).
+- **이유**: 1대 때문에 지도 전체가 안 뜨는 것과, sink·api의 상태 형식이 어긋났는데 `count: 0`으로 보이는 것을 둘 다 막기 위해서다. D27에는 이 규칙과 `min_alt_ft`의 타입이 없었다(D27의 보완, PR #73).
+- **알려진 한계**: 검색 영역에 여유가 있어 작은 bbox 바로 밖의 깨진 1대만 있어도 500이 나올 수 있다.
+- **영향**: api(REST 1), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.
+
+## D30. WebSocket 허용 출처와 느린 클라이언트 판정 (2026-12-19)
+- **결정**:
+  (1) 연결을 허용하는 `Origin`은 `api.ws.allowed-origin-patterns`로 정하며 기본값은 `http://localhost:*`, `http://127.0.0.1:*`다. 그 밖의 출처는 403으로 거부한다. `Origin`이 없는 연결은 허용한다.
+  (2) `snapshot`·`delta` 송신이 `api.ws.send-time-limit-ms`(기본 5000) 이상 끝나지 않으면 느린 클라이언트로 보고 세션을 종료하며 `api_ws_slow_closed_total`을 올린다. 송신 버퍼가 `api.ws.buffer-size-limit-bytes`(기본 8MiB)를 넘어도 같다. 판정은 flush 주기(1초)마다 하므로 실제 종료는 5~6초 사이다.
+- **이유**: 프론트 개발 서버(Vite) 프록시는 `Origin`을 그대로 전달하고 `Host`만 api 주소로 바꾼다. Spring의 기본 동일 출처 검사로는 403이 나온다. api는 `127.0.0.1`에만 바인딩하므로 로컬 출처만 허용한다.
+- **알려진 한계**: 배포 시 다른 출처에서 접속하려면 설정을 바꿔야 한다. 로컬 개발 환경 기준이다.
+- **영향**: api(WebSocket), 프론트 개발 서버 설정, docs(SPEC 9.5.3, 10장). `common/model`, 토픽 변경 없음.
+
+## D31. 프론트는 `scope1090-fe`(Vue)를 사용하고 정적 `index.html`은 만들지 않는다 (2026-12-19)
+- **결정**: 프론트는 별도 저장소 `scope1090-fe`(Vue 3, Vite, MapLibre GL JS, deck.gl)로 개발한다. api는 정적 페이지를 제공하지 않는다. 개발 중에는 Vite 개발 서버가 `/api`, `/ws`를 api(`SCOPE_API_TARGET`, 기본 `http://127.0.0.1:8080`)로 프록시한다.
+- **이유**: 프론트를 별도 저장소로 개발하기로 해 api에 `index.html`을 생성·포함할 필요가 없어졌다(#60에 명시). 화면 요구는 SPEC 9.5.4를 그대로 따른다.
+- **영향**: docs(SPEC 2, 3, 9.5.1, 9.5.4, 13장). api 코드 변경 없음.
+
