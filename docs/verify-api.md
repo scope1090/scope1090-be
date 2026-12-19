@@ -78,6 +78,27 @@ printf '71be98\tNULL\n' |
 curl -s localhost:8080/api/v1/status   # count가 1 줄어든다
 ```
 
+## WebSocket
+
+`aircraft.state`에 상태를 발행한 뒤(위 "상태 반영") 준비가 되면 구독한다. 브라우저 대신 Node 22 이상의 내장 `WebSocket`으로 확인한다.
+
+```bash
+node -e '
+const ws = new WebSocket("ws://127.0.0.1:8080/ws/aircraft");
+ws.onmessage = (e) => console.log(e.data);
+ws.onopen = () => {
+  ws.send(JSON.stringify({type:"subscribe",bbox:{min_lat:33,min_lon:124,max_lat:39,max_lon:132}}));
+  ws.send(JSON.stringify({type:"ping"}));
+};
+setTimeout(() => ws.close(), 10000);'
+```
+
+- `snapshot`(`seq` 1)과 `pong`이 오고, 10초 안에 위 "상태 반영"·"tombstone"을 실행하면 1초 이내에 `delta`(`upsert`, `remove`)가 온다. 변경이 없으면 `delta`는 오지 않는다.
+- `bbox`의 `min_lat`을 99로 바꾸면 `error` `INVALID_BBOX`, `max_results`를 5000으로 바꾸면 `error` `INVALID_PARAMETER`이고 기존 구독은 유지된다.
+- 준비 전(`/actuator/health/readiness`가 DOWN)에는 `error` `NOT_READY`다.
+- 느린 클라이언트로 종료된 세션 수: `curl -s localhost:8080/actuator/prometheus | grep api_ws_slow_closed_total`
+- `scope1090-fe`: `SCOPE_API_TARGET=http://127.0.0.1:8080 npm run dev` 후 `localhost:5173`에서 상태 표시줄이 "실시간"이고 "표시 N대"가 나온다.
+
 ## 메트릭
 
 ```bash
