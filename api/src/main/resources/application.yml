@@ -1,6 +1,12 @@
 spring:
   application:
     name: scope1090-api
+  config:
+    import: optional:classpath:application-local.yml
+  datasource:
+    url: ${api.mysql.url}
+    username: ${api.mysql.username}
+    password: ${api.mysql.password}
   jackson:
     property-naming-strategy: SNAKE_CASE
     default-property-inclusion: non_null
@@ -23,14 +29,24 @@ spring:
       ack-mode: manual
       idle-event-interval: 1s
 api:
+  mysql:
+    url: jdbc:mysql://localhost:3306/scope1090_data?connectionTimeZone=UTC
+    username: scope1090
+    password: ''
   redis:
     host: localhost
     port: 6379
+  track:
+    max-range-hours: 24
   ws:
     flush-interval-ms: 1000
     send-time-limit-ms: 5000
     buffer-size-limit-bytes: 8388608
     allowed-origin-patterns: http://localhost:*,http://127.0.0.1:*
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
 server:
   port: 8080
   address: 127.0.0.1

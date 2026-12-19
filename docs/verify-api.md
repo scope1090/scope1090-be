@@ -99,6 +99,21 @@ setTimeout(() => ws.close(), 10000);'
 - 느린 클라이언트로 종료된 세션 수: `curl -s localhost:8080/actuator/prometheus | grep api_ws_slow_closed_total`
 - `scope1090-fe`: `SCOPE_API_TARGET=http://127.0.0.1:8080 npm run dev` 후 `localhost:5173`에서 상태 표시줄이 "실시간"이고 "표시 N대"가 나온다.
 
+## 항적
+
+`track_points`에 점이 있어야 하고 `api/src/main/resources/application-local.yml`에 `api.mysql.url`, `username`, `password`가 필요하다(커밋하지 않는 파일, 형식은 sink와 같다). 파일을 바꾸면 다시 빌드한다. MySQL이 없어도 다른 API는 동작한다.
+
+```bash
+docker exec scope1090-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N scope1090_data \
+  -e "SELECT icao24, MIN(ts_event_ms), MAX(ts_event_ms), COUNT(*) FROM track_points GROUP BY icao24 ORDER BY 4 DESC LIMIT 1"'
+curl -s "localhost:8080/api/v1/aircraft/c038a7/track?from_ms=<최소>&to_ms=<최대>&max_points=20"
+curl -s "localhost:8080/api/v1/aircraft/c038a7/track?from_ms=<최소>&to_ms=<최대>&simplify=false"
+curl -s "localhost:8080/api/v1/aircraft/c038a7/track?from_ms=0&to_ms=999999999999"   # 400 INVALID_PARAMETER, details.param=from_ms
+```
+
+- `original_count`는 DB의 점 수, `segments`의 점 수 합은 `max_points` 이하이고 `simplified`가 `true`다. `simplify=false`이면 전부 나온다.
+- 시각을 생략하면 `to_ms`는 `stream_now_ms`, `from_ms`는 `to_ms`의 6시간 전이다. 이때 준비 전이면 503 `NOT_READY`다.
+- MySQL을 멈추면 503 `UPSTREAM_UNAVAILABLE`이다.
 ## 검색
 
 ```bash
