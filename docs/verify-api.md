@@ -97,6 +97,9 @@ setTimeout(() => ws.close(), 10000);'
 - `bbox`의 `min_lat`을 99로 바꾸면 `error` `INVALID_BBOX`, `max_results`를 5000으로 바꾸면 `error` `INVALID_PARAMETER`이고 기존 구독은 유지된다.
 - 준비 전(`/actuator/health/readiness`가 DOWN)에는 `error` `NOT_READY`다.
 - 느린 클라이언트로 종료된 세션 수: `curl -s localhost:8080/actuator/prometheus | grep api_ws_slow_closed_total`
+- 지표: `curl -s localhost:8080/actuator/prometheus | grep -E '^api_(ws_sessions|aircraft_tracked|e2e_latency_seconds)'`
+  - `api_ws_sessions`는 열린 세션 수, `api_aircraft_tracked`는 인덱스의 항공기 수다.
+  - `api_e2e_latency_seconds`는 `emit_wall_ms` 헤더가 있는 상태가 `delta`로 나갈 때 기록된다. 헤더를 붙여 발행하려면 콘솔 프로듀서에 `--property parse.headers=true`를 주고 `emit_wall_ms:<epoch ms>`<TAB>키<TAB>값 형식으로 보낸다. Git Bash에서는 `MSYS_NO_PATHCONV=1`이 필요하다.
 - `scope1090-fe`: `SCOPE_API_TARGET=http://127.0.0.1:8080 npm run dev` 후 `localhost:5173`에서 상태 표시줄이 "실시간"이고 "표시 N대"가 나온다.
 
 ## 항적

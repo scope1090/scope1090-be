@@ -138,6 +138,34 @@ class AircraftSocketHandlerTest {
     }
 
     @Test
+    void 세션_수_gauge는_연결과_종료에_따라_변한다() throws Exception {
+        Client first = new Client();
+        new Client();
+        assertThat(meters.get("api.ws.sessions").gauge().value()).isEqualTo(2);
+
+        handler.afterConnectionClosed(
+                first.session, org.springframework.web.socket.CloseStatus.NORMAL);
+
+        assertThat(meters.get("api.ws.sessions").gauge().value()).isEqualTo(1);
+    }
+
+    @Test
+    void delta_송신_시_emit_wall_ms가_있는_항공기만_종단_지연을_기록한다() throws Exception {
+        ready();
+        Client client = new Client();
+        client.subscribe(KOREA, "");
+        clock.now = 1_000_300;
+
+        index.apply(TestStates.at("71be02", 6_000, 37.6, 126.6, null), 1_000_100L);
+        index.apply(TestStates.at("71be03", 6_000, 37.7, 126.7, null));
+        handler.flushNow();
+
+        var timer = meters.get("api.e2e.latency").timer();
+        assertThat(timer.count()).isEqualTo(1);
+        assertThat(timer.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS)).isEqualTo(200);
+    }
+
+    @Test
     void 재구독은_이전_구독을_교체하고_seq를_이어간다() throws Exception {
         ready();
         Client client = new Client();

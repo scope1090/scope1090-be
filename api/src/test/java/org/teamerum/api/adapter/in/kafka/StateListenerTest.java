@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -43,6 +44,20 @@ class StateListenerTest {
 
         assertThat(index.count()).isEqualTo(1);
         verify(ack).acknowledge();
+    }
+
+    @Test
+    void emit_wall_ms_헤더를_보관하고_없거나_깨진_값은_무시한다() {
+        ConsumerRecord<String, String> withHeader = record("71be01", json("71be01"));
+        withHeader.headers().add("emit_wall_ms", "1234".getBytes(StandardCharsets.UTF_8));
+        ConsumerRecord<String, String> broken = record("71be02", json("71be02"));
+        broken.headers().add("emit_wall_ms", "x".getBytes(StandardCharsets.UTF_8));
+
+        receive(withHeader, broken, record("71be03", json("71be03")));
+
+        assertThat(index.emitWallMs("71be01")).isEqualTo(1234L);
+        assertThat(index.emitWallMs("71be02")).isNull();
+        assertThat(index.emitWallMs("71be03")).isNull();
     }
 
     @SafeVarargs

@@ -1,7 +1,9 @@
 package org.teamerum.api.adapter.in.ws;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.time.Clock;
@@ -10,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
@@ -41,6 +44,7 @@ public class AircraftSocketHandler extends TextWebSocketHandler {
     private final LiveIndex index;
     private final Clock clock;
     private final Counter slowClosed;
+    private final Timer e2eLatency;
     private final long sendTimeLimitMs;
     private final int bufferSizeLimitBytes;
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
@@ -55,6 +59,12 @@ public class AircraftSocketHandler extends TextWebSocketHandler {
         this.index = index;
         this.clock = clock;
         this.slowClosed = Counter.builder("api.ws.slow.closed").register(meters);
+        this.e2eLatency =
+                Timer.builder("api.e2e.latency")
+                        .description("emit_wall_ms부터 delta 송신까지의 종단 지연")
+                        .publishPercentileHistogram()
+                        .register(meters);
+        Gauge.builder("api.ws.sessions", clients, Map::size).register(meters);
         this.sendTimeLimitMs = sendTimeLimitMs;
         this.bufferSizeLimitBytes = bufferSizeLimitBytes;
     }
@@ -142,8 +152,19 @@ public class AircraftSocketHandler extends TextWebSocketHandler {
                                     streamNowMs,
                                     views(delta.upsert(), streamNowMs),
                                     delta.remove()));
+            recordLatency(delta.upsert());
         } finally {
             client.sendLock.unlock();
+        }
+    }
+
+    private void recordLatency(List<AircraftState> upserts) {
+        long sentAtMs = clock.millis();
+        for (AircraftState state : upserts) {
+            Long emitWallMs = index.emitWallMs(state.icao24());
+            if (emitWallMs != null) {
+                e2eLatency.record(Math.max(0, sentAtMs - emitWallMs), TimeUnit.MILLISECONDS);
+            }
         }
     }
 
