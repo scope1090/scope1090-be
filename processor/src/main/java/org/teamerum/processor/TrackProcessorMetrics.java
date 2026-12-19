@@ -14,6 +14,8 @@ public class TrackProcessorMetrics {
     private final MeterRegistry registry;
     private final Counter recordsIn;
     private final Counter tombstones;
+    private final Counter duplicates;
+    private final Counter late;
     private final Map<String, Long> storeSizes = new ConcurrentHashMap<>();
 
     public TrackProcessorMetrics(MeterRegistry registry) {
@@ -29,6 +31,14 @@ public class TrackProcessorMetrics {
         this.tombstones =
                 Counter.builder("processor.tombstones")
                         .description("aircraft.state로 보낸 tombstone 수")
+                        .register(registry);
+        this.duplicates =
+                Counter.builder("processor.duplicates")
+                        .description("같은 ts_event_ms라 버린 중복 점 수")
+                        .register(registry);
+        this.late =
+                Counter.builder("processor.late")
+                        .description("순서가 뒤바뀌어 late=true로만 발행한 점 수")
                         .register(registry);
         Gauge.builder(
                         "processor.store.size",
@@ -55,6 +65,14 @@ public class TrackProcessorMetrics {
 
     public void recordTombstone() {
         tombstones.increment();
+    }
+
+    public void recordDuplicate() {
+        duplicates.increment();
+    }
+
+    public void recordLate() {
+        late.increment();
     }
 
     public void updateStoreSize(String taskId, long size) {

@@ -27,6 +27,7 @@ import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.domain.CorrectionResult;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.CtxLifecycle;
+import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
 import org.teamerum.processor.domain.Rejection;
 import org.teamerum.processor.domain.ReportValidator;
@@ -37,6 +38,7 @@ public final class TrackProcessor implements Processor<String, String, String, S
     private static final List<String> COPIED_HEADERS = List.of("emit_wall_ms", "schema_version");
 
     private final ReportValidator validator;
+    private final OrderRule orderRule;
     private final CorrectionRule correctionRule;
     private final PhaseClassifier phaseClassifier;
     private final TrackProcessorMetrics metrics;
@@ -50,12 +52,14 @@ public final class TrackProcessor implements Processor<String, String, String, S
 
     public TrackProcessor(
             ReportValidator validator,
+            OrderRule orderRule,
             CorrectionRule correctionRule,
             PhaseClassifier phaseClassifier,
             CtxLifecycle lifecycle,
             Duration punctuateInterval,
             TrackProcessorMetrics metrics) {
         this.validator = validator;
+        this.orderRule = orderRule;
         this.correctionRule = correctionRule;
         this.phaseClassifier = phaseClassifier;
         this.lifecycle = lifecycle;
@@ -95,6 +99,32 @@ public final class TrackProcessor implements Processor<String, String, String, S
             return;
         }
 
+        if (previous != null) {
+            OrderRule.Order order =
+                    orderRule.classify(previous.lastTsEventMs(), report.tsEventMs());
+            switch (order) {
+                case DUPLICATE -> {
+                    metrics.recordDuplicate();
+                    return;
+                }
+                case TOO_LATE -> {
+                    toDlq(
+                            record,
+                            DlqReason.TOO_LATE,
+                            "ts_event_ms="
+                                    + report.tsEventMs()
+                                    + " last_ts_event_ms="
+                                    + previous.lastTsEventMs());
+                    return;
+                }
+                case LATE -> {
+                    forwardLate(record, key, report, previous);
+                    return;
+                }
+                case IN_ORDER -> {}
+            }
+        }
+
         CorrectionResult corrected = correctionRule.apply(report);
         Phase phase = phaseClassifier.classify(corrected.report());
 
@@ -121,6 +151,22 @@ public final class TrackProcessor implements Processor<String, String, String, S
                         List.copyOf(corrected.flags()));
         forward(record, key, state.withLate(false), TopologyConfig.SINK_CLEAN);
         forward(record, key, state, TopologyConfig.SINK_STATE);
+    }
+
+    private void forwardLate(
+            Record<String, String> record,
+            String key,
+            AircraftReport report,
+            TrackContext previous) {
+        metrics.recordLate();
+        CorrectionResult corrected = correctionRule.apply(report);
+        AircraftState state =
+                AircraftState.of(
+                        corrected.report(),
+                        previous.firstSeenMs(),
+                        phaseClassifier.classify(corrected.report()),
+                        List.copyOf(corrected.flags()));
+        forward(record, key, state.withLate(true), TopologyConfig.SINK_CLEAN);
     }
 
     @Override
