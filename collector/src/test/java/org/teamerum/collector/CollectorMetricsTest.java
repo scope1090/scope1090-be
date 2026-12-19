@@ -8,8 +8,10 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.teamerum.collector.config.CollectorProperties;
 import org.teamerum.collector.source.DropReason;
 import org.teamerum.collector.source.PollResult;
+import org.teamerum.common.geo.Bbox;
 
 class CollectorMetricsTest {
 
@@ -19,7 +21,7 @@ class CollectorMetricsTest {
     @BeforeEach
     void setUp() {
         registry = new SimpleMeterRegistry();
-        metrics = new CollectorMetrics(registry);
+        metrics = new CollectorMetrics(registry, properties("adsb_fi"));
     }
 
     @Test
@@ -82,6 +84,38 @@ class CollectorMetricsTest {
         var timer = registry.get("collector.poll.duration").timer();
         assertThat(timer.count()).isEqualTo(1);
         assertThat(timer.totalTime(TimeUnit.MILLISECONDS)).isEqualTo(2500.0);
+    }
+
+    @Test
+    void source_라벨은_설정값을_쓴다() {
+        CollectorMetrics replay = new CollectorMetrics(registry, properties("replay"));
+
+        replay.record(new PollResult(List.of(), Map.of(), 1, 1, 10000), 4, 100);
+
+        assertThat(sourceCounter("collector.reports.emitted", "replay")).isEqualTo(4.0);
+        assertThat(sourceCounter("collector.poll.errors", "replay")).isEqualTo(1.0);
+        assertThat(sourceCounter("collector.rate.limited", "replay")).isEqualTo(1.0);
+        assertThat(registry.find("collector.reports.emitted").tag("source", "adsb_fi").counter())
+                .isNull();
+    }
+
+    private double sourceCounter(String name, String source) {
+        return registry.get(name).tag("source", source).counter().count();
+    }
+
+    private static CollectorProperties properties(String source) {
+        return new CollectorProperties(
+                source,
+                new Bbox(33, 124, 39, 132),
+                new CollectorProperties.Adsb(
+                        "https://example.test",
+                        5000,
+                        1200,
+                        10000,
+                        60000,
+                        3000,
+                        5000,
+                        List.of(new CollectorProperties.Circle(36.0, 125.0, 250))));
     }
 
     private double dropped(String reason) {

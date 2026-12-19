@@ -6,20 +6,20 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Component;
+import org.teamerum.collector.config.CollectorProperties;
 import org.teamerum.collector.source.DropReason;
 import org.teamerum.collector.source.PollResult;
-import org.teamerum.common.model.AircraftReport;
 
 @Component
 public class CollectorMetrics {
 
-    private static final String SOURCE = AircraftReport.SOURCE_ADSB_FI;
-
     private final MeterRegistry registry;
+    private final String source;
     private final Timer pollTimer;
 
-    public CollectorMetrics(MeterRegistry registry) {
+    public CollectorMetrics(MeterRegistry registry, CollectorProperties props) {
         this.registry = registry;
+        this.source = props.source();
         this.pollTimer =
                 Timer.builder("collector.poll.duration")
                         .description("한 주기(수집+발행 요청)에 걸린 시간")
@@ -33,15 +33,15 @@ public class CollectorMetrics {
     /** 한 주기의 결과를 기록. emitted- 발행을 요청 건수. */
     public void record(PollResult result, int emitted, long durationMs) {
         pollTimer.record(Duration.ofMillis(durationMs));
-        registry.counter("collector.reports.emitted", "source", SOURCE).increment(emitted);
+        registry.counter("collector.reports.emitted", "source", source).increment(emitted);
         for (Map.Entry<DropReason, Integer> e : result.dropped().entrySet()) {
             droppedCounter(e.getKey()).increment(e.getValue());
         }
         if (result.failed() > 0) {
-            registry.counter("collector.poll.errors", "source", SOURCE).increment(result.failed());
+            registry.counter("collector.poll.errors", "source", source).increment(result.failed());
         }
         if (result.rateLimited()) {
-            registry.counter("collector.rate.limited", "source", SOURCE).increment();
+            registry.counter("collector.rate.limited", "source", source).increment();
         }
     }
 

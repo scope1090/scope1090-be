@@ -20,6 +20,7 @@ public class AdsbPoller {
     private static final Logger log = LoggerFactory.getLogger(AdsbPoller.class);
 
     private final List<CollectorProperties.Circle> circles;
+    private final String source;
     private final long callGapMs;
     private final AdsbAdapter adapter;
     private final AdsbParser parser;
@@ -33,6 +34,7 @@ public class AdsbPoller {
 
     AdsbPoller(CollectorProperties props, AdsbAdapter adapter, Clock clock, LongConsumer sleeper) {
         this.circles = props.adsb().circles();
+        this.source = props.source();
         this.callGapMs = props.adsb().callGapMs();
         this.adapter = adapter;
         this.parser = new AdsbParser(props.bbox());
@@ -61,9 +63,7 @@ public class AdsbPoller {
             }
             if (result instanceof FetchResult.Success success) {
                 try {
-                    ParseResult parsed =
-                            parser.parse(
-                                    success.body(), AircraftReport.SOURCE_ADSB_FI, clock.millis());
+                    ParseResult parsed = parser.parse(success.body(), source, clock.millis());
                     collected.addAll(parsed.reports());
                     parsed.dropped().forEach((r, n) -> dropped.merge(r, n, Integer::sum));
                     succeeded++;
