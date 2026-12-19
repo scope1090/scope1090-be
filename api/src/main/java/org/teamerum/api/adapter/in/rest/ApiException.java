@@ -30,6 +30,11 @@ class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message, null);
     }
 
+    static ApiException rateLimited() {
+        return new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "too many agent requests", null);
+    }
+
     static ApiException notReady() {
         return new ApiException(
                 HttpStatus.SERVICE_UNAVAILABLE, "NOT_READY", "index warming up", null);
