@@ -9,4 +9,6 @@ public sealed interface ContentBlock {
     record ToolUse(String id, String name, Map<String, Object> input) implements ContentBlock {}
 
     record ToolResultBlock(String toolUseId, String content) implements ContentBlock {}
+
+    record Raw(Map<String, Object> value) implements ContentBlock {}
 }
