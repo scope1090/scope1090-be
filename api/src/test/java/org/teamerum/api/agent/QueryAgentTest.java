@@ -80,6 +80,7 @@ class QueryAgentTest {
         var resultBlock = (ContentBlock.ToolResultBlock) second.get(2).content().get(0);
         assertThat(resultBlock.toolUseId()).isEqualTo("tu_1");
         assertThat(resultBlock.content())
+                .startsWith("<tool_result call_id=\"call_1\">")
                 .contains("\"call_id\":\"call_1\"")
                 .contains("\"status\":\"ok\"")
                 .contains("\"point_count\":2");

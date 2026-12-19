@@ -83,7 +83,9 @@ public class QueryAgent {
                 String callId = callIds.next();
                 ToolResult<?> result = tools.execute(callId, toolUse.name(), toolUse.input());
                 calls.add(new ToolCallRecord(callId, toolUse.name(), toolUse.input(), result));
-                results.add(new ContentBlock.ToolResultBlock(toolUse.id(), Json.toJson(result)));
+                results.add(
+                        new ContentBlock.ToolResultBlock(
+                                toolUse.id(), ToolResultFormatter.format(result)));
             }
             messages.add(LlmMessage.toolResults(results));
         }
