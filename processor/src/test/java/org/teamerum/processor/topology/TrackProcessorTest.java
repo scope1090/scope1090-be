@@ -3,6 +3,7 @@ package org.teamerum.processor.topology;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -26,10 +27,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.teamerum.common.Json;
+import org.teamerum.common.geo.AirportIndex;
+import org.teamerum.common.model.AircraftEvent;
 import org.teamerum.common.model.AircraftReport;
 import org.teamerum.common.model.AircraftState;
 import org.teamerum.common.model.DlqEnvelope;
 import org.teamerum.common.model.DlqReason;
+import org.teamerum.common.model.EventType;
 import org.teamerum.common.model.Phase;
 import org.teamerum.common.model.StateFlag;
 import org.teamerum.common.model.Topics;
@@ -66,7 +70,8 @@ class TrackProcessorTest {
                 new TopologyTestDriver(
                         TopologyConfig.build(
                                 TestProcessorProperties.defaults(),
-                                new TrackProcessorMetrics(registry)),
+                                new TrackProcessorMetrics(registry),
+                                airports()),
                         config);
         raw = driver.createInputTopic(Topics.RAW, new StringSerializer(), new StringSerializer());
         clean =
@@ -517,6 +522,224 @@ class TrackProcessorTest {
 
         assertThat(ctxOf("abc123").teleportStreak()).isEqualTo(1);
         assertThat(ctxOf("def456").teleportStreak()).isZero();
+    }
+
+    // ---- 이륙/착륙 이벤트 ----
+
+    private static final double RKSI_LAT = 37.4602;
+    private static final double RKSI_LON = 126.4407;
+
+    private static AirportIndex airports() {
+        String csv =
+                "ident,type,name,latitude_deg,longitude_deg,scheduled_service\n"
+                        + "RKSI,large_airport,Incheon,37.4602,126.4407,yes\n"
+                        + "RKPK,large_airport,Gimhae,35.1795,128.9382,yes\n";
+        return AirportIndex.fromCsv(new StringReader(csv));
+    }
+
+    private AircraftReport movement(
+            double lat, double lon, long offsetMs, boolean onGround, String callsign) {
+        return base().lat(lat)
+                .lon(lon)
+                .tsEventMs(EVENT_MS + offsetMs)
+                .tsIngestMs(INGEST_MS + offsetMs)
+                .altBaroFt(onGround ? 0 : 3000)
+                .onGround(onGround)
+                .callsign(callsign)
+                .build();
+    }
+
+    private List<AircraftEvent> readEvents() {
+        return events.readValuesToList().stream()
+                .map(v -> Json.fromJson(v, AircraftEvent.class))
+                .toList();
+    }
+
+    private double eventCount(EventType type) {
+        return registry.get("processor.events").tag("type", type.name()).counter().count();
+    }
+
+    @Test
+    void 지상에서_공중으로_바뀌면_TAKEOFF가_나오고_이전_위치의_공항이_붙는다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
+
+        List<AircraftEvent> out = readEvents();
+
+        assertThat(out).hasSize(1);
+        AircraftEvent event = out.get(0);
+        assertThat(event.type()).isEqualTo(EventType.TAKEOFF);
+        assertThat(event.icao24()).isEqualTo("abc123");
+        assertThat(event.airportIcao()).isEqualTo("RKSI");
+        assertThat((Double) event.details().get("airport_match_km")).isEqualTo(0.0);
+    }
+
+    @Test
+    void 공중에서_지상으로_바뀌면_LANDING이_나오고_현재_위치의_공항이_붙는다() {
+        send(movement(RKSI_LAT, RKSI_LON + 0.02, 0, false, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON, 30_000, true, "KAL123"));
+
+        List<AircraftEvent> out = readEvents();
+
+        assertThat(out).hasSize(1);
+        AircraftEvent event = out.get(0);
+        assertThat(event.type()).isEqualTo(EventType.LANDING);
+        assertThat(event.airportIcao()).isEqualTo("RKSI");
+        assertThat((Double) event.details().get("airport_match_km")).isEqualTo(0.0);
+    }
+
+    @Test
+    void 근처에_공항이_없으면_이벤트는_나오지만_airport_icao와_details가_비어_있다() {
+        send(movement(36.0, 127.0, 0, true, "KAL123"));
+        send(movement(36.0, 127.01, 30_000, false, "KAL123"));
+
+        List<AircraftEvent> out = readEvents();
+
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).type()).isEqualTo(EventType.TAKEOFF);
+        assertThat(out.get(0).airportIcao()).isNull();
+        assertThat(out.get(0).details()).isNull();
+    }
+
+    @Test
+    void 이벤트의_키_시각_위치는_현재_점의_값이다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
+
+        TestRecord<String, String> record = events.readRecord();
+        AircraftEvent event = Json.fromJson(record.value(), AircraftEvent.class);
+
+        assertThat(record.key()).isEqualTo("abc123");
+        assertThat(event.tsEventMs()).isEqualTo(EVENT_MS + 30_000);
+        assertThat(event.lat()).isEqualTo(RKSI_LAT);
+        assertThat(event.lon()).isEqualTo(RKSI_LON + 0.01);
+        assertThat(event.eventId()).isEqualTo("TAKEOFF:abc123:" + (EVENT_MS + 30_000));
+    }
+
+    @Test
+    void 첫_점은_이전_상태가_없어_이벤트가_없다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, false, "KAL123"));
+
+        assertThat(events.isEmpty()).isTrue();
+    }
+
+    @Test
+    void on_ground가_그대로면_이벤트가_없다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.001, 30_000, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.1, 60_000, false, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.2, 90_000, false, "KAL123"));
+
+        assertThat(readEvents()).hasSize(1);
+    }
+
+    @Test
+    void on_ground를_알_수_없는_점은_전환으로_보지_않고_직전_상태를_유지한다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(
+                base().lat(RKSI_LAT)
+                        .lon(RKSI_LON + 0.001)
+                        .tsEventMs(EVENT_MS + 30_000)
+                        .tsIngestMs(INGEST_MS + 30_000)
+                        .build());
+        assertThat(events.isEmpty()).isTrue();
+
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 60_000, false, "KAL123"));
+
+        List<AircraftEvent> out = readEvents();
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).type()).isEqualTo(EventType.TAKEOFF);
+    }
+
+    @Test
+    void 이벤트의_callsign은_보관된_값으로_채워진다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, null));
+
+        List<AircraftEvent> out = readEvents();
+
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).callsign()).isEqualTo("KAL123");
+    }
+
+    @Test
+    void 이벤트에도_emit_wall_ms와_schema_version_헤더만_복사된다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        Headers headers = new RecordHeaders();
+        headers.add("emit_wall_ms", "1700000000500".getBytes(StandardCharsets.UTF_8));
+        headers.add("schema_version", "1".getBytes(StandardCharsets.UTF_8));
+        headers.add("trace", "x".getBytes(StandardCharsets.UTF_8));
+        AircraftReport report = movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123");
+
+        raw.pipeInput(
+                new TestRecord<>(
+                        report.icao24(),
+                        Json.toJson(report),
+                        headers,
+                        Instant.ofEpochMilli(INGEST_MS + 30_000)));
+
+        TestRecord<String, String> out = events.readRecord();
+        assertThat(
+                        new String(
+                                out.getHeaders().lastHeader("emit_wall_ms").value(),
+                                StandardCharsets.UTF_8))
+                .isEqualTo("1700000000500");
+        assertThat(
+                        new String(
+                                out.getHeaders().lastHeader("schema_version").value(),
+                                StandardCharsets.UTF_8))
+                .isEqualTo("1");
+        assertThat(out.getHeaders().lastHeader("trace")).isNull();
+    }
+
+    @Test
+    void 중복_점은_이벤트를_다시_내지_않는다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
+
+        assertThat(readEvents()).hasSize(1);
+    }
+
+    @Test
+    void 늦은_점은_이벤트를_내지_않고_상태도_바꾸지_않는다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.02, 60_000, false, "KAL123"));
+        events.readValuesToList();
+
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.03, 90_000, false, "KAL123"));
+
+        assertThat(events.isEmpty()).isTrue();
+    }
+
+    @Test
+    void 순간이동으로_보류된_점은_이벤트를_내지_않는다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(41.5, RKSI_LON, 30_000, false, "KAL123"));
+
+        assertThat(events.isEmpty()).isTrue();
+    }
+
+    @Test
+    void 이벤트를_내면_type별_지표가_늘어난다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON, 60_000, true, "KAL123"));
+
+        assertThat(eventCount(EventType.TAKEOFF)).isEqualTo(1);
+        assertThat(eventCount(EventType.LANDING)).isEqualTo(1);
+        assertThat(eventCount(EventType.AIRPORT_ENTER)).isZero();
+    }
+
+    @Test
+    void 이벤트가_나가도_clean과_state는_그대로_나온다() {
+        send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
+        send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
+
+        assertThat(clean.readValuesToList()).hasSize(2);
+        assertThat(state.readValuesToList()).hasSize(2);
+        assertThat(readEvents()).hasSize(1);
     }
 
     // ---- 실패 경로 ----

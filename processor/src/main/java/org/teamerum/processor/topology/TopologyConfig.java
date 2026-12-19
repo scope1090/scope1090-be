@@ -5,8 +5,10 @@ import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.kafka.streams.Topology;
 import org.apache.kafka.streams.state.Stores;
+import org.teamerum.common.geo.AirportIndex;
 import org.teamerum.common.model.Topics;
 import org.teamerum.processor.TrackProcessorMetrics;
+import org.teamerum.processor.config.AirportIndexLoader;
 import org.teamerum.processor.config.ProcessorProperties;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.CtxLifecycle;
@@ -32,8 +34,25 @@ public final class TopologyConfig {
         return apply(new Topology(), props, metrics);
     }
 
+    public static Topology build(
+            ProcessorProperties props, TrackProcessorMetrics metrics, AirportIndex airports) {
+        return apply(new Topology(), props, metrics, airports);
+    }
+
     public static Topology apply(
             Topology topology, ProcessorProperties props, TrackProcessorMetrics metrics) {
+        return apply(
+                topology,
+                props,
+                metrics,
+                AirportIndexLoader.load(props.staticData().airportsCsv()));
+    }
+
+    public static Topology apply(
+            Topology topology,
+            ProcessorProperties props,
+            TrackProcessorMetrics metrics,
+            AirportIndex airports) {
         ReportValidator validator = new ReportValidator(props.validation().futureSkewMs());
         CorrectionRule correctionRule =
                 new CorrectionRule(
@@ -68,6 +87,9 @@ public final class TopologyConfig {
                                 phaseClassifier,
                                 lifecycle,
                                 punctuateInterval,
+                                airports,
+                                props.takeoffAirportMatchKm(),
+                                props.landingAirportMatchKm(),
                                 metrics),
                 SOURCE_RAW);
         topology.addStateStore(

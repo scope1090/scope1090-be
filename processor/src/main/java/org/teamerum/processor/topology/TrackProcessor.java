@@ -4,7 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.kafka.common.header.Header;
@@ -19,10 +21,14 @@ import org.apache.kafka.streams.processor.api.RecordMetadata;
 import org.apache.kafka.streams.state.KeyValueIterator;
 import org.apache.kafka.streams.state.KeyValueStore;
 import org.teamerum.common.Json;
+import org.teamerum.common.geo.AirportIndex;
+import org.teamerum.common.geo.AirportMatch;
+import org.teamerum.common.model.AircraftEvent;
 import org.teamerum.common.model.AircraftReport;
 import org.teamerum.common.model.AircraftState;
 import org.teamerum.common.model.DlqEnvelope;
 import org.teamerum.common.model.DlqReason;
+import org.teamerum.common.model.EventType;
 import org.teamerum.common.model.Phase;
 import org.teamerum.common.model.StateFlag;
 import org.teamerum.common.model.Topics;
@@ -30,6 +36,7 @@ import org.teamerum.processor.TrackProcessorMetrics;
 import org.teamerum.processor.domain.CorrectionResult;
 import org.teamerum.processor.domain.CorrectionRule;
 import org.teamerum.processor.domain.CtxLifecycle;
+import org.teamerum.processor.domain.GroundTransition;
 import org.teamerum.processor.domain.IdentityCarry;
 import org.teamerum.processor.domain.OrderRule;
 import org.teamerum.processor.domain.PhaseClassifier;
@@ -48,6 +55,9 @@ public final class TrackProcessor implements Processor<String, String, String, S
     private final IdentityCarry identityCarry;
     private final CorrectionRule correctionRule;
     private final PhaseClassifier phaseClassifier;
+    private final AirportIndex airports;
+    private final double takeoffMatchKm;
+    private final double landingMatchKm;
     private final TrackProcessorMetrics metrics;
 
     private ProcessorContext<String, String> context;
@@ -66,6 +76,9 @@ public final class TrackProcessor implements Processor<String, String, String, S
             PhaseClassifier phaseClassifier,
             CtxLifecycle lifecycle,
             Duration punctuateInterval,
+            AirportIndex airports,
+            double takeoffMatchKm,
+            double landingMatchKm,
             TrackProcessorMetrics metrics) {
         this.validator = validator;
         this.orderRule = orderRule;
@@ -75,6 +88,9 @@ public final class TrackProcessor implements Processor<String, String, String, S
         this.phaseClassifier = phaseClassifier;
         this.lifecycle = lifecycle;
         this.punctuateInterval = punctuateInterval;
+        this.airports = airports;
+        this.takeoffMatchKm = takeoffMatchKm;
+        this.landingMatchKm = landingMatchKm;
         this.metrics = metrics;
     }
 
@@ -158,11 +174,13 @@ public final class TrackProcessor implements Processor<String, String, String, S
         if (teleport != null) {
             next.teleportStreak(teleport.streak()).teleportCandidate(teleport.candidate());
         }
+        Boolean onGround = corrected.report().onGround();
+        Boolean previousOnGround = previous == null ? null : previous.lastOnGround();
         TrackContext updated =
                 next.lastTsEventMs(report.tsEventMs())
                         .lastLat(report.lat())
                         .lastLon(report.lon())
-                        .lastOnGround(corrected.report().onGround())
+                        .lastOnGround(onGround != null ? onGround : previousOnGround)
                         .lastSeenStreamMs(context.currentStreamTimeMs())
                         .signalLostEmitted(false)
                         .tombstoneEmitted(false)
@@ -181,6 +199,47 @@ public final class TrackProcessor implements Processor<String, String, String, S
                 AircraftState.of(identified, updated.firstSeenMs(), phase, List.copyOf(flags));
         forward(record, key, state.withLate(false), TopologyConfig.SINK_CLEAN);
         forward(record, key, state, TopologyConfig.SINK_STATE);
+        emitGroundTransition(record, previous, previousOnGround, onGround, identified);
+    }
+
+    private void emitGroundTransition(
+            Record<String, String> input,
+            TrackContext previous,
+            Boolean before,
+            Boolean now,
+            AircraftReport current) {
+        Optional<EventType> detected = GroundTransition.detect(before, now);
+        if (detected.isEmpty()) {
+            return;
+        }
+        EventType type = detected.get();
+        double lookupLat = type == EventType.TAKEOFF ? previous.lastLat() : current.lat();
+        double lookupLon = type == EventType.TAKEOFF ? previous.lastLon() : current.lon();
+        double maxKm = type == EventType.TAKEOFF ? takeoffMatchKm : landingMatchKm;
+        Optional<AirportMatch> match = airports.nearest(lookupLat, lookupLon, maxKm);
+        Map<String, Object> details = null;
+        if (match.isPresent()) {
+            details = new LinkedHashMap<>();
+            details.put("airport_match_km", match.get().distanceKm());
+        }
+        AircraftEvent event =
+                AircraftEvent.of(
+                        type,
+                        current.icao24(),
+                        current.callsign(),
+                        current.tsEventMs(),
+                        current.lat(),
+                        current.lon(),
+                        match.map(m -> m.airport().ident()).orElse(null),
+                        details);
+        context.forward(
+                new Record<>(
+                        current.icao24(),
+                        Json.toJson(event),
+                        input.timestamp(),
+                        copyHeaders(input.headers())),
+                TopologyConfig.SINK_EVENTS);
+        metrics.recordEvent(type);
     }
 
     private static AircraftReport withIdentity(
