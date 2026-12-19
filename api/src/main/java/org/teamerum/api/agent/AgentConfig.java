@@ -1,5 +1,6 @@
 package org.teamerum.api.agent;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +11,7 @@ import org.teamerum.api.agent.llm.AnthropicLlmClient;
 import org.teamerum.api.agent.llm.LlmClient;
 import org.teamerum.api.agent.prompt.AgentPrompt;
 import org.teamerum.api.agent.run.AgentLimits;
+import org.teamerum.api.agent.run.AgentMetrics;
 import org.teamerum.api.agent.run.AgentRunner;
 import org.teamerum.api.agent.run.AgentService;
 import org.teamerum.api.agent.run.QueryAgent;
@@ -98,8 +100,16 @@ public class AgentConfig {
     }
 
     @Bean
+    AgentMetrics agentMetrics(MeterRegistry meters) {
+        return new AgentMetrics(meters);
+    }
+
+    @Bean
     AgentService agentService(
-            AgentRunner runner, SlidingWindowLimiter limiter, QuestionCache cache) {
-        return new AgentService(runner, limiter, cache);
+            AgentRunner runner,
+            SlidingWindowLimiter limiter,
+            QuestionCache cache,
+            AgentMetrics metrics) {
+        return new AgentService(runner, limiter, cache, metrics);
     }
 }

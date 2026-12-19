@@ -3,6 +3,7 @@ package org.teamerum.api.adapter.in.rest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.teamerum.api.agent.llm.LlmClientException;
 import org.teamerum.api.agent.llm.Usage;
+import org.teamerum.api.agent.run.AgentMetrics;
 import org.teamerum.api.agent.run.AgentOutcome;
 import org.teamerum.api.agent.run.AgentOutcome.Status;
 import org.teamerum.api.agent.run.AgentRunner;
@@ -39,7 +41,8 @@ class AgentControllerTest {
                 new AgentService(
                         runner,
                         new SlidingWindowLimiter(clock, limitPerMinute, 60_000),
-                        new QuestionCache(clock, 60_000, 100)));
+                        new QuestionCache(clock, 60_000, 100),
+                        new AgentMetrics(new SimpleMeterRegistry())));
     }
 
     private static AgentController.QueryRequest request(String question) {

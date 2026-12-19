@@ -3,6 +3,8 @@ package org.teamerum.api.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -24,6 +26,7 @@ class AgentConfigTest {
             new ApplicationContextRunner()
                     .withUserConfiguration(AgentConfig.class)
                     .withBean(Clock.class, Clock::systemUTC)
+                    .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
                     .withBean(LiveIndex.class, () -> mock(LiveIndex.class))
                     .withBean(AircraftReader.class, () -> mock(AircraftReader.class))
                     .withBean(EventReader.class, () -> mock(EventReader.class))
