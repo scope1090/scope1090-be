@@ -555,6 +555,20 @@ class TrackProcessorTest {
                 .toList();
     }
 
+    private static boolean isGround(EventType type) {
+        return type == EventType.TAKEOFF || type == EventType.LANDING;
+    }
+
+    private List<AircraftEvent> readGroundEvents() {
+        return readEvents().stream().filter(e -> isGround(e.type())).toList();
+    }
+
+    private List<TestRecord<String, String>> readGroundRecords() {
+        return events.readRecordsToList().stream()
+                .filter(r -> isGround(Json.fromJson(r.value(), AircraftEvent.class).type()))
+                .toList();
+    }
+
     private double eventCount(EventType type) {
         return registry.get("processor.events").tag("type", type.name()).counter().count();
     }
@@ -564,7 +578,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
         send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
 
-        List<AircraftEvent> out = readEvents();
+        List<AircraftEvent> out = readGroundEvents();
 
         assertThat(out).hasSize(1);
         AircraftEvent event = out.get(0);
@@ -579,7 +593,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON + 0.02, 0, false, "KAL123"));
         send(movement(RKSI_LAT, RKSI_LON, 30_000, true, "KAL123"));
 
-        List<AircraftEvent> out = readEvents();
+        List<AircraftEvent> out = readGroundEvents();
 
         assertThat(out).hasSize(1);
         AircraftEvent event = out.get(0);
@@ -593,7 +607,7 @@ class TrackProcessorTest {
         send(movement(36.0, 127.0, 0, true, "KAL123"));
         send(movement(36.0, 127.01, 30_000, false, "KAL123"));
 
-        List<AircraftEvent> out = readEvents();
+        List<AircraftEvent> out = readGroundEvents();
 
         assertThat(out).hasSize(1);
         assertThat(out.get(0).type()).isEqualTo(EventType.TAKEOFF);
@@ -606,7 +620,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
         send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
 
-        TestRecord<String, String> record = events.readRecord();
+        TestRecord<String, String> record = readGroundRecords().get(0);
         AircraftEvent event = Json.fromJson(record.value(), AircraftEvent.class);
 
         assertThat(record.key()).isEqualTo("abc123");
@@ -620,7 +634,7 @@ class TrackProcessorTest {
     void 첫_점은_이전_상태가_없어_이벤트가_없다() {
         send(movement(RKSI_LAT, RKSI_LON, 0, false, "KAL123"));
 
-        assertThat(events.isEmpty()).isTrue();
+        assertThat(readGroundEvents()).isEmpty();
     }
 
     @Test
@@ -630,7 +644,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON + 0.1, 60_000, false, "KAL123"));
         send(movement(RKSI_LAT, RKSI_LON + 0.2, 90_000, false, "KAL123"));
 
-        assertThat(readEvents()).hasSize(1);
+        assertThat(readGroundEvents()).hasSize(1);
     }
 
     @Test
@@ -642,11 +656,11 @@ class TrackProcessorTest {
                         .tsEventMs(EVENT_MS + 30_000)
                         .tsIngestMs(INGEST_MS + 30_000)
                         .build());
-        assertThat(events.isEmpty()).isTrue();
+        assertThat(readGroundEvents()).isEmpty();
 
         send(movement(RKSI_LAT, RKSI_LON + 0.01, 60_000, false, "KAL123"));
 
-        List<AircraftEvent> out = readEvents();
+        List<AircraftEvent> out = readGroundEvents();
         assertThat(out).hasSize(1);
         assertThat(out.get(0).type()).isEqualTo(EventType.TAKEOFF);
     }
@@ -656,7 +670,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
         send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, null));
 
-        List<AircraftEvent> out = readEvents();
+        List<AircraftEvent> out = readGroundEvents();
 
         assertThat(out).hasSize(1);
         assertThat(out.get(0).callsign()).isEqualTo("KAL123");
@@ -678,7 +692,7 @@ class TrackProcessorTest {
                         headers,
                         Instant.ofEpochMilli(INGEST_MS + 30_000)));
 
-        TestRecord<String, String> out = events.readRecord();
+        TestRecord<String, String> out = readGroundRecords().get(0);
         assertThat(
                         new String(
                                 out.getHeaders().lastHeader("emit_wall_ms").value(),
@@ -698,7 +712,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
         send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, false, "KAL123"));
 
-        assertThat(readEvents()).hasSize(1);
+        assertThat(readGroundEvents()).hasSize(1);
     }
 
     @Test
@@ -710,7 +724,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON + 0.01, 30_000, true, "KAL123"));
         send(movement(RKSI_LAT, RKSI_LON + 0.03, 90_000, false, "KAL123"));
 
-        assertThat(events.isEmpty()).isTrue();
+        assertThat(readGroundEvents()).isEmpty();
     }
 
     @Test
@@ -718,7 +732,7 @@ class TrackProcessorTest {
         send(movement(RKSI_LAT, RKSI_LON, 0, true, "KAL123"));
         send(movement(41.5, RKSI_LON, 30_000, false, "KAL123"));
 
-        assertThat(events.isEmpty()).isTrue();
+        assertThat(readGroundEvents()).isEmpty();
     }
 
     @Test
@@ -729,7 +743,8 @@ class TrackProcessorTest {
 
         assertThat(eventCount(EventType.TAKEOFF)).isEqualTo(1);
         assertThat(eventCount(EventType.LANDING)).isEqualTo(1);
-        assertThat(eventCount(EventType.AIRPORT_ENTER)).isZero();
+        assertThat(eventCount(EventType.AIRPORT_ENTER)).isEqualTo(1);
+        assertThat(eventCount(EventType.AIRPORT_EXIT)).isZero();
     }
 
     @Test
@@ -739,7 +754,251 @@ class TrackProcessorTest {
 
         assertThat(clean.readValuesToList()).hasSize(2);
         assertThat(state.readValuesToList()).hasSize(2);
-        assertThat(readEvents()).hasSize(1);
+        assertThat(readGroundEvents()).hasSize(1);
+    }
+
+    // ---- 공항 구역, 비상 squawk, 급강하 이벤트 ----
+
+    private static double lat(double degreesNorthOfRksi) {
+        return RKSI_LAT + degreesNorthOfRksi;
+    }
+
+    private AircraftReport flight(
+            double lat, long offsetMs, Integer altFt, Integer vrateFpm, String squawk) {
+        return base().lat(lat)
+                .lon(RKSI_LON)
+                .tsEventMs(EVENT_MS + offsetMs)
+                .tsIngestMs(INGEST_MS + offsetMs)
+                .altBaroFt(altFt)
+                .vrateFpm(vrateFpm)
+                .squawk(squawk)
+                .onGround(false)
+                .build();
+    }
+
+    private List<AircraftEvent> only(List<AircraftEvent> all, EventType type) {
+        return all.stream().filter(e -> e.type() == type).toList();
+    }
+
+    @Test
+    void 구역_밖에서_안으로_들어오면_AIRPORT_ENTER가_나온다() {
+        send(flight(lat(0.3), 0, 5000, 0, "1200"));
+        send(flight(lat(0.1), 120_000, 3000, 0, "1200"));
+
+        List<AircraftEvent> enters = only(readEvents(), EventType.AIRPORT_ENTER);
+
+        assertThat(enters).hasSize(1);
+        AircraftEvent event = enters.get(0);
+        assertThat(event.airportIcao()).isEqualTo("RKSI");
+        assertThat(event.tsEventMs()).isEqualTo(EVENT_MS + 120_000);
+        assertThat(event.lat()).isEqualTo(lat(0.1));
+        assertThat((Double) event.details().get("distance_km")).isBetween(11.0, 11.3);
+    }
+
+    @Test
+    void 첫_점이_구역_안이면_바로_진입으로_본다() {
+        send(flight(lat(0.05), 0, 3000, 0, "1200"));
+
+        assertThat(only(readEvents(), EventType.AIRPORT_ENTER)).hasSize(1);
+    }
+
+    @Test
+    void 고도가_높으면_구역_안이어도_진입이_아니고_내려오면_진입한다() {
+        send(flight(lat(0.1), 0, 20000, 0, "1200"));
+        assertThat(only(readEvents(), EventType.AIRPORT_ENTER)).isEmpty();
+
+        send(flight(lat(0.1), 120_000, 8000, 0, "1200"));
+        assertThat(only(readEvents(), EventType.AIRPORT_ENTER)).hasSize(1);
+    }
+
+    @Test
+    void 구역_안에서_enter_km와_exit_km_사이로_나가도_이탈이_아니다() {
+        send(flight(lat(0.1), 0, 3000, 0, "1200"));
+        send(flight(lat(0.15), 120_000, 3000, 0, "1200"));
+
+        List<AircraftEvent> all = readEvents();
+
+        assertThat(only(all, EventType.AIRPORT_ENTER)).hasSize(1);
+        assertThat(only(all, EventType.AIRPORT_EXIT)).isEmpty();
+    }
+
+    @Test
+    void exit_km를_넘으면_AIRPORT_EXIT가_나오고_거리가_붙는다() {
+        send(flight(lat(0.1), 0, 3000, 0, "1200"));
+        send(flight(lat(0.2), 120_000, 3000, 0, "1200"));
+
+        List<AircraftEvent> exits = only(readEvents(), EventType.AIRPORT_EXIT);
+
+        assertThat(exits).hasSize(1);
+        assertThat(exits.get(0).airportIcao()).isEqualTo("RKSI");
+        assertThat(exits.get(0).tsEventMs()).isEqualTo(EVENT_MS + 120_000);
+        assertThat((Double) exits.get(0).details().get("distance_km")).isBetween(22.0, 22.5);
+    }
+
+    @Test
+    void 이탈한_뒤_다시_들어오면_진입이_다시_나온다() {
+        send(flight(lat(0.1), 0, 3000, 0, "1200"));
+        send(flight(lat(0.2), 120_000, 3000, 0, "1200"));
+        send(flight(lat(0.1), 240_000, 3000, 0, "1200"));
+
+        List<AircraftEvent> all = readEvents();
+
+        assertThat(only(all, EventType.AIRPORT_ENTER)).hasSize(2);
+        assertThat(only(all, EventType.AIRPORT_EXIT)).hasSize(1);
+    }
+
+    @Test
+    void 진입한_공항은_ctx에_기록되고_이탈하면_지워진다() {
+        send(flight(lat(0.1), 0, 3000, 0, "1200"));
+        assertThat(ctxOf("abc123").inAirportIcao()).isEqualTo("RKSI");
+
+        send(flight(lat(0.2), 120_000, 3000, 0, "1200"));
+        assertThat(ctxOf("abc123").inAirportIcao()).isNull();
+    }
+
+    @Test
+    void 늦은_점은_구역_상태를_바꾸지_않는다() {
+        send(flight(lat(0.1), 0, 3000, 0, "1200"));
+        send(flight(lat(0.12), 120_000, 3000, 0, "1200"));
+        events.readValuesToList();
+
+        send(flight(lat(0.3), 60_000, 3000, 0, "1200"));
+
+        assertThat(only(readEvents(), EventType.AIRPORT_EXIT)).isEmpty();
+        assertThat(ctxOf("abc123").inAirportIcao()).isEqualTo("RKSI");
+    }
+
+    @Test
+    void 순간이동으로_보류된_점은_구역_상태를_바꾸지_않는다() {
+        send(flight(lat(0.1), 0, 3000, 0, "1200"));
+        events.readValuesToList();
+
+        send(flight(41.5, 30_000, 3000, 0, "1200"));
+
+        assertThat(readEvents()).isEmpty();
+        assertThat(ctxOf("abc123").inAirportIcao()).isEqualTo("RKSI");
+    }
+
+    @Test
+    void squawk가_비상_코드로_바뀌면_EMERGENCY_SQUAWK가_나온다() {
+        send(flight(lat(0.3), 0, 30000, 0, "1200"));
+        send(flight(lat(0.3), 60_000, 30000, 0, "7700"));
+
+        List<AircraftEvent> out = only(readEvents(), EventType.EMERGENCY_SQUAWK);
+
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).details()).containsEntry("squawk", "7700");
+        assertThat(out.get(0).tsEventMs()).isEqualTo(EVENT_MS + 60_000);
+        assertThat(out.get(0).eventId())
+                .isEqualTo("EMERGENCY_SQUAWK:abc123:" + (EVENT_MS + 60_000));
+    }
+
+    @Test
+    void 첫_점부터_비상_squawk이면_바로_나온다() {
+        send(flight(lat(0.3), 0, 30000, 0, "7500"));
+
+        assertThat(only(readEvents(), EventType.EMERGENCY_SQUAWK)).hasSize(1);
+    }
+
+    @Test
+    void 비상_squawk가_이어지는_동안_반복하지_않는다() {
+        send(flight(lat(0.3), 0, 30000, 0, "1200"));
+        send(flight(lat(0.3), 60_000, 30000, 0, "7700"));
+        send(flight(lat(0.3), 120_000, 30000, 0, "7700"));
+
+        assertThat(only(readEvents(), EventType.EMERGENCY_SQUAWK)).hasSize(1);
+    }
+
+    @Test
+    void squawk가_빠진_점은_직전_값을_유지해_다시_나오지_않는다() {
+        send(flight(lat(0.3), 0, 30000, 0, "1200"));
+        send(flight(lat(0.3), 60_000, 30000, 0, "7700"));
+        send(flight(lat(0.3), 120_000, 30000, 0, null));
+        send(flight(lat(0.3), 180_000, 30000, 0, "7700"));
+
+        assertThat(only(readEvents(), EventType.EMERGENCY_SQUAWK)).hasSize(1);
+        assertThat(ctxOf("abc123").squawk()).isEqualTo("7700");
+    }
+
+    @Test
+    void 다른_비상_코드로_바뀌면_다시_나온다() {
+        send(flight(lat(0.3), 0, 30000, 0, "7600"));
+        send(flight(lat(0.3), 60_000, 30000, 0, "7700"));
+
+        assertThat(only(readEvents(), EventType.EMERGENCY_SQUAWK)).hasSize(2);
+    }
+
+    @Test
+    void 늦은_점의_squawk는_무시한다() {
+        send(flight(lat(0.3), 0, 30000, 0, "1200"));
+        send(flight(lat(0.3), 120_000, 30000, 0, "1200"));
+        events.readValuesToList();
+
+        send(flight(lat(0.3), 60_000, 30000, 0, "7700"));
+
+        assertThat(readEvents()).isEmpty();
+        assertThat(ctxOf("abc123").squawk()).isEqualTo("1200");
+    }
+
+    @Test
+    void 하강률이_기준_이하이면_RAPID_DESCENT가_한_번_나온다() {
+        send(flight(lat(0.3), 0, 8000, -1000, "1200"));
+        send(flight(lat(0.3), 60_000, 7000, -6400, "1200"));
+        send(flight(lat(0.3), 120_000, 6000, -7000, "1200"));
+
+        List<AircraftEvent> out = only(readEvents(), EventType.RAPID_DESCENT);
+
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).details()).containsEntry("vrate_fpm", -6400);
+        assertThat(out.get(0).tsEventMs()).isEqualTo(EVENT_MS + 60_000);
+        assertThat(ctxOf("abc123").rapidDescentActive()).isTrue();
+    }
+
+    @Test
+    void 하강률이_회복_기준보다_약해지면_끝나고_다시_빠르면_다시_나온다() {
+        send(flight(lat(0.3), 0, 9000, -6400, "1200"));
+        send(flight(lat(0.3), 60_000, 8000, -3000, "1200"));
+        assertThat(ctxOf("abc123").rapidDescentActive()).isTrue();
+
+        send(flight(lat(0.3), 120_000, 7500, -2000, "1200"));
+        assertThat(ctxOf("abc123").rapidDescentActive()).isFalse();
+
+        send(flight(lat(0.3), 180_000, 7000, -6500, "1200"));
+
+        assertThat(only(readEvents(), EventType.RAPID_DESCENT)).hasSize(2);
+    }
+
+    @Test
+    void 고도가_기준_이하이면_급강하로_보지_않는다() {
+        send(flight(lat(0.3), 0, 1500, -7000, "1200"));
+
+        assertThat(only(readEvents(), EventType.RAPID_DESCENT)).isEmpty();
+    }
+
+    @Test
+    void 한_점에서_여러_이벤트가_나면_순서대로_나온다() {
+        send(flight(lat(0.3), 0, 9000, -1000, "1200"));
+        send(flight(lat(0.1), 120_000, 8000, -7000, "7700"));
+
+        List<EventType> types = readEvents().stream().map(AircraftEvent::type).toList();
+
+        assertThat(types)
+                .containsExactly(
+                        EventType.AIRPORT_ENTER,
+                        EventType.EMERGENCY_SQUAWK,
+                        EventType.RAPID_DESCENT);
+    }
+
+    @Test
+    void 새_이벤트도_type별_지표가_늘어난다() {
+        send(flight(lat(0.3), 0, 9000, -1000, "1200"));
+        send(flight(lat(0.1), 120_000, 8000, -7000, "7700"));
+        send(flight(lat(0.2), 240_000, 8000, -7000, "7700"));
+
+        assertThat(eventCount(EventType.AIRPORT_ENTER)).isEqualTo(1);
+        assertThat(eventCount(EventType.AIRPORT_EXIT)).isEqualTo(1);
+        assertThat(eventCount(EventType.EMERGENCY_SQUAWK)).isEqualTo(1);
+        assertThat(eventCount(EventType.RAPID_DESCENT)).isEqualTo(1);
     }
 
     // ---- 실패 경로 ----
