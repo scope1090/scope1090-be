@@ -140,4 +140,17 @@ class LiveIndexTest {
             return this;
         }
     }
+
+    @Test
+    void emit_wall_ms는_상태와_함께_보관되고_없으면_지우며_삭제하면_사라진다() {
+        index.apply(TestStates.at("71be01", 1_000, 37.5, 126.5, 30_000), 500L);
+        assertThat(index.emitWallMs("71be01")).isEqualTo(500L);
+
+        index.apply(TestStates.at("71be01", 2_000, 37.5, 126.5, 30_000));
+        assertThat(index.emitWallMs("71be01")).isNull();
+
+        index.apply(TestStates.at("71be01", 3_000, 37.5, 126.5, 30_000), 700L);
+        index.remove("71be01");
+        assertThat(index.emitWallMs("71be01")).isNull();
+    }
 }

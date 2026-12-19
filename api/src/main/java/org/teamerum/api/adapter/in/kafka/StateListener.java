@@ -1,8 +1,10 @@
 package org.teamerum.api.adapter.in.kafka;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Header;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -19,6 +21,7 @@ import org.teamerum.common.model.Topics;
 public class StateListener {
 
     private static final String ID = "api-state";
+    private static final String EMIT_WALL_MS_HEADER = "emit_wall_ms";
     private static final Logger log = LoggerFactory.getLogger(StateListener.class);
 
     private final LiveIndex index;
@@ -73,7 +76,19 @@ public class StateListener {
             skip(record, state == null ? "PARSE_ERROR" : "KEY_MISMATCH");
             return;
         }
-        index.apply(state);
+        index.apply(state, emitWallMs(record));
+    }
+
+    private static Long emitWallMs(ConsumerRecord<String, String> record) {
+        Header header = record.headers().lastHeader(EMIT_WALL_MS_HEADER);
+        if (header == null) {
+            return null;
+        }
+        try {
+            return Long.parseLong(new String(header.value(), StandardCharsets.UTF_8));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private void skip(ConsumerRecord<String, String> record, String reason) {
