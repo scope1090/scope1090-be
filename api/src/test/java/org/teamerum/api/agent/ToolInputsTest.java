@@ -80,10 +80,8 @@ class ToolInputsTest {
         assertThatThrownBy(() -> ToolInputs.windowMin(0))
                 .isInstanceOf(ToolInputException.class)
                 .hasMessageContaining("window_min");
-        assertThatThrownBy(() -> ToolInputs.windowMin(1441))
-                .isInstanceOf(ToolInputException.class);
-        assertThatThrownBy(() -> ToolInputs.windowMin(null))
-                .isInstanceOf(ToolInputException.class);
+        assertThatThrownBy(() -> ToolInputs.windowMin(1441)).isInstanceOf(ToolInputException.class);
+        assertThatThrownBy(() -> ToolInputs.windowMin(null)).isInstanceOf(ToolInputException.class);
     }
 
     @Test
