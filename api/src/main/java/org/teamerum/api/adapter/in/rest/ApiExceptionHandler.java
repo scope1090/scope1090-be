@@ -9,9 +9,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.teamerum.api.port.AircraftStoreUnavailableException;
 import org.teamerum.api.port.CorruptAircraftStateException;
+import org.teamerum.api.port.EventStoreUnavailableException;
 import org.teamerum.api.port.TrackStoreUnavailableException;
 
-@RestControllerAdvice(assignableTypes = {AircraftController.class, TrackController.class})
+@RestControllerAdvice(
+        assignableTypes = {AircraftController.class, TrackController.class, EventController.class})
 class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
@@ -38,6 +40,16 @@ class ApiExceptionHandler {
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "UPSTREAM_UNAVAILABLE",
                 "track store unavailable",
+                null);
+    }
+
+    @ExceptionHandler(EventStoreUnavailableException.class)
+    ResponseEntity<ErrorResponse> handle(EventStoreUnavailableException e) {
+        log.warn("MySQL 이벤트 조회 실패", e);
+        return response(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "UPSTREAM_UNAVAILABLE",
+                "event store unavailable",
                 null);
     }
 

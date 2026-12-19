@@ -129,3 +129,18 @@ curl -s "localhost:8080/api/v1/aircraft/search?q=a"      # 400 INVALID_PARAMETER
 ```bash
 curl -s localhost:8080/actuator/prometheus | grep '^kafka_consumer_fetch_manager_records_lag_max'
 ```
+
+## 이벤트
+
+`flight_events`에 이벤트가 있어야 하고 `api.mysql.*` 설정은 항적과 같다.
+
+```bash
+curl -s "localhost:8080/api/v1/events?limit=5"
+curl -s "localhost:8080/api/v1/events?type=TAKEOFF&airport=RKSI"
+curl -s "localhost:8080/api/v1/events?icao24=71be12&from_ms=<시작>&to_ms=<끝>"
+curl -s "localhost:8080/api/v1/events?type=takeoff"      # 400 INVALID_PARAMETER, details.param=type
+```
+
+- 조건은 모두 선택이고 AND로 합친다. `ts_event_ms` 최신순이며 `limit`은 기본 100, 최대 1000이다. 시각을 주지 않으면 기간 제한 없이 최신부터 나온다.
+- 응답은 `stream_now_ms`, `count`, `events`다. 이벤트가 없으면 `events`가 빈 배열인 200이고, 준비 전에는 503 `NOT_READY`다.
+- MySQL을 멈추면 503 `UPSTREAM_UNAVAILABLE`이다.
