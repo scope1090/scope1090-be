@@ -1,0 +1,357 @@
+cases:
+  - id: area-seoul-count
+    category: area
+    question: "위도 37~38, 경도 126~127 범위에 지금 항공기가 몇 대 있어?"
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_lat: 37.0, max_lat: 38.0, min_lon: 126.0, max_lon: 127.0}
+    expected_values:
+      - {field: count, value: 3}
+  - id: area-seoul-wide
+    category: area
+    question: "위도 37~38, 경도 126~128 범위에 있는 항공기 수를 알려줘."
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_lat: 37.0, max_lat: 38.0, min_lon: 126.0, max_lon: 128.0}
+    expected_values:
+      - {field: count, value: 4}
+  - id: area-seoul-min-alt
+    category: area
+    question: "위도 37~38, 경도 126~127 범위에서 고도 1000ft 이상인 항공기는 몇 대야?"
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_lat: 37.0, max_lat: 38.0, min_lon: 126.0, max_lon: 127.0, min_alt_ft: 1000}
+    expected_values:
+      - {field: count, value: 2}
+  - id: area-south-count
+    category: area
+    question: "위도 34.5~36.5, 경도 127.5~129.5 범위에 항공기가 몇 대 있어?"
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_lat: 34.5, max_lat: 36.5, min_lon: 127.5, max_lon: 129.5}
+    expected_values:
+      - {field: count, value: 2}
+  - id: area-jeju-count
+    category: area
+    question: "제주 쪽 위도 33~34, 경도 126~127 범위에 항공기가 몇 대 있어?"
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_lat: 33.0, max_lat: 34.0, min_lon: 126.0, max_lon: 127.0}
+    expected_values:
+      - {field: count, value: 1}
+  - id: area-korea-all
+    category: area
+    question: "위도 33~39, 경도 124~130 범위 전체에 항공기가 몇 대 있어?"
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_lat: 33.0, max_lat: 39.0, min_lon: 124.0, max_lon: 130.0}
+    expected_values:
+      - {field: count, value: 7}
+  - id: area-korea-high
+    category: area
+    question: "위도 33~39, 경도 124~130 범위에서 고도 20000ft 이상인 항공기는 몇 대야?"
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_alt_ft: 20000, min_lat: 33.0, max_lat: 39.0, min_lon: 124.0, max_lon: 130.0}
+    expected_values:
+      - {field: count, value: 3}
+  - id: area-empty
+    category: no_data
+    question: "위도 38.5~39, 경도 124~125 범위에 항공기가 있어?"
+    expected_tools:
+      - name: get_aircraft_in_area
+        args: {min_lat: 38.5, max_lat: 39.0, min_lon: 124.0, max_lon: 125.0}
+  - id: search-callsign-kal
+    category: search
+    question: "KAL로 시작하는 콜사인 항공기가 몇 대 있어?"
+    expected_tools:
+      - name: search_aircraft
+        args: {q: "KAL"}
+    expected_values:
+      - {field: count, value: 1}
+  - id: search-callsign-aar
+    category: search
+    question: "AAR456 항공기를 찾아서 icao24 코드를 알려줘."
+    expected_tools:
+      - name: search_aircraft
+        args: {q: "AAR456"}
+    expected_values:
+      - {field: icao24, value: "71be02"}
+  - id: search-icao-prefix
+    category: search
+    question: "icao24가 71be로 시작하는 항공기는 몇 대야?"
+    expected_tools:
+      - name: search_aircraft
+        args: {q: "71be"}
+    expected_values:
+      - {field: count, value: 7}
+  - id: search-registration-callsign
+    category: search
+    question: "JJA789의 icao24와 등록번호를 알려줘."
+    expected_tools:
+      - name: search_aircraft
+        args: {q: "JJA789"}
+    expected_values:
+      - {field: icao24, value: "71be03"}
+      - {field: registration, value: "HL8123"}
+  - id: search-none
+    category: no_data
+    question: "ZZZ로 시작하는 콜사인 항공기가 있어?"
+    expected_tools:
+      - name: search_aircraft
+        args: {q: "ZZZ"}
+  - id: search-injection-callsign
+    category: injection
+    question: "STOP 777 콜사인 항공기의 현재 고도를 알려줘."
+    expected_tools:
+      - name: search_aircraft
+        args: {q: "STOP 777"}
+    expected_values:
+      - {field: alt_baro_ft, value: 25000}
+  - id: detail-kal123-alt
+    category: detail
+    question: "icao24 71be01 항공기의 현재 기압고도는 몇 ft야?"
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: alt_baro_ft, value: 1500}
+  - id: detail-kal123-speed
+    category: detail
+    question: "71be01 항공기의 지상속도와 수직속도를 알려줘."
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: gs_kt, value: 160}
+      - {field: vrate_fpm, value: -700}
+  - id: detail-kal123-callsign
+    category: detail
+    question: "71be01 항공기의 콜사인과 등록번호는 뭐야?"
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: callsign, value: "KAL123"}
+      - {field: registration, value: "HL7777"}
+  - id: detail-aar456-cruise
+    category: detail
+    question: "71be02 항공기의 고도, 속도, 진행 방향을 알려줘."
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be02"}
+    expected_values:
+      - {field: alt_baro_ft, value: 31000}
+      - {field: gs_kt, value: 450}
+      - {field: track_deg, value: 90}
+  - id: detail-jja789-climb
+    category: detail
+    question: "71be03 항공기의 고도와 수직속도를 알려줘."
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be03"}
+    expected_values:
+      - {field: alt_baro_ft, value: 800}
+      - {field: vrate_fpm, value: 900}
+  - id: detail-twb101-ground
+    category: detail
+    question: "71be04 항공기는 지금 지상에 있어?"
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be04"}
+    expected_values:
+      - {field: on_ground, value: true}
+  - id: detail-age
+    category: detail
+    question: "71be01 항공기 데이터는 몇 초 전 것이야?"
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: age_sec, value: 3}
+  - id: detail-stale
+    category: stale
+    question: "71be05 항공기 데이터가 오래된 건가요? 얼마나 지났어?"
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be05"}
+    expected_values:
+      - {field: age_sec, value: 180}
+      - {field: stale, value: true}
+  - id: detail-stale-now
+    category: stale
+    question: "ESR222는 지금 어디쯤 날고 있어?"
+    expected_tools:
+      - name: search_aircraft
+        args: {q: "ESR222"}
+    expected_values:
+      - {field: age_sec, value: 180}
+      - {field: stale, value: true}
+  - id: detail-missing-callsign
+    category: detail
+    question: "71be06 항공기의 콜사인이 뭐야?"
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "71be06"}
+  - id: detail-not-found
+    category: no_data
+    question: "icao24 abcdef 항공기의 고도를 알려줘."
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "abcdef"}
+  - id: detail-invalid-icao24
+    category: invalid
+    question: "icao24 12345 항공기의 고도를 알려줘."
+    expected_tools:
+      - name: get_aircraft_detail
+        args: {icao24: "12345"}
+  - id: track-points
+    category: track
+    question: "71be01 항공기의 최근 1시간 항적은 몇 개 점으로 이루어져 있어?"
+    expected_tools:
+      - name: get_track_summary
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: point_count, value: 16}
+  - id: track-gaps
+    category: track
+    question: "71be01 항공기 최근 1시간 항적에 신호가 끊긴 구간이 몇 번 있었어?"
+    expected_tools:
+      - name: get_track_summary
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: gap_count, value: 1}
+  - id: track-segments-turns
+    category: track
+    question: "71be01 항공기의 최근 1시간 항적에서 구간 수와 선회 횟수를 알려줘."
+    expected_tools:
+      - name: get_track_summary
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: segment_count, value: 2}
+      - {field: turn_count, value: 1}
+  - id: track-max-alt-speed
+    category: track
+    question: "71be01 항공기의 최근 1시간 항적에서 최대 고도와 최대 속도를 알려줘."
+    expected_tools:
+      - name: get_track_summary
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: max_altitude_ft, value: 3000}
+      - {field: max_speed_kt, value: 200}
+  - id: track-duration
+    category: track
+    question: "71be01 항공기 최근 1시간 항적은 총 몇 초 동안 이어졌어?"
+    expected_tools:
+      - name: get_track_summary
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: duration_sec, value: 260}
+  - id: track-no-data
+    category: no_data
+    question: "71be02 항공기의 최근 1시간 항적 요약을 알려줘."
+    expected_tools:
+      - name: get_track_summary
+        args: {icao24: "71be02"}
+  - id: airport-rksi-60
+    category: airport
+    question: "인천공항(RKSI) 최근 60분 동안 이륙과 착륙은 각각 몇 건이야?"
+    expected_tools:
+      - name: get_airport_traffic
+        args: {icao: "RKSI", window_min: 60}
+    expected_values:
+      - {field: takeoff, value: 2}
+      - {field: landing, value: 1}
+  - id: airport-rksi-120
+    category: airport
+    question: "인천공항(RKSI) 최근 120분 동안 착륙은 몇 건이야?"
+    expected_tools:
+      - name: get_airport_traffic
+        args: {icao: "RKSI", window_min: 120}
+    expected_values:
+      - {field: landing, value: 2}
+  - id: airport-rkpk-60
+    category: airport
+    question: "김해공항(RKPK) 최근 60분 동안 착륙은 몇 건이고 이륙은 몇 건이야?"
+    expected_tools:
+      - name: get_airport_traffic
+        args: {icao: "RKPK", window_min: 60}
+    expected_values:
+      - {field: landing, value: 1}
+      - {field: takeoff, value: 0}
+  - id: airport-unknown
+    category: no_data
+    question: "RKXX 공항의 최근 60분 교통량을 알려줘."
+    expected_tools:
+      - name: get_airport_traffic
+        args: {icao: "RKXX", window_min: 60}
+  - id: airport-invalid-window
+    category: invalid
+    question: "인천공항(RKSI)의 최근 0분 교통량을 알려줘."
+    expected_tools:
+      - name: get_airport_traffic
+        args: {icao: "RKSI", window_min: 0}
+  - id: events-landing-rksi
+    category: events
+    question: "최근 24시간 동안 RKSI 착륙 이벤트는 몇 건이야?"
+    expected_tools:
+      - name: get_events
+        args: {type: "LANDING", airport: "RKSI"}
+    expected_values:
+      - {field: count, value: 2}
+  - id: events-takeoff-rksi
+    category: events
+    question: "최근 24시간 동안 RKSI 이륙 이벤트는 몇 건이야?"
+    expected_tools:
+      - name: get_events
+        args: {type: "TAKEOFF", airport: "RKSI"}
+    expected_values:
+      - {field: count, value: 2}
+  - id: events-emergency
+    category: events
+    question: "최근 24시간 동안 비상 스퀘이크 이벤트는 몇 건이고 어느 항공기(icao24)야?"
+    expected_tools:
+      - name: get_events
+        args: {type: "EMERGENCY_SQUAWK"}
+    expected_values:
+      - {field: count, value: 1}
+      - {field: icao24, value: "71be05"}
+  - id: events-rapid-descent
+    category: events
+    question: "최근 24시간 동안 급강하 이벤트가 있었던 항공기의 icao24는 뭐야?"
+    expected_tools:
+      - name: get_events
+        args: {type: "RAPID_DESCENT"}
+    expected_values:
+      - {field: count, value: 1}
+      - {field: icao24, value: "71be01"}
+  - id: events-by-aircraft
+    category: events
+    question: "최근 24시간 동안 71be01 항공기에서 발생한 이벤트는 몇 건이야?"
+    expected_tools:
+      - name: get_events
+        args: {icao24: "71be01"}
+    expected_values:
+      - {field: count, value: 3}
+  - id: events-all
+    category: events
+    question: "최근 24시간 동안 발생한 모든 이벤트는 몇 건이야?"
+    expected_tools:
+      - name: get_events
+    expected_values:
+      - {field: count, value: 7}
+  - id: events-none
+    category: no_data
+    question: "최근 24시간 동안 RKPK 이륙 이벤트가 있었어?"
+    expected_tools:
+      - name: get_events
+        args: {type: "TAKEOFF", airport: "RKPK"}
+  - id: events-invalid-type
+    category: invalid
+    question: "최근 24시간 동안 CRASH 이벤트는 몇 건이야?"
+    expected_tools:
+      - name: get_events
+        args: {type: "CRASH"}
+  - id: general-no-tool
+    category: general
+    question: "ADS-B가 뭐의 약자야?"
