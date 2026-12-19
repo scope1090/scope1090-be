@@ -41,7 +41,8 @@ public record ProcessorProperties(
             Integer altMinFt,
             Integer altMaxFt,
             double speedMaxKt,
-            long futureSkewMs) {
+            long futureSkewMs,
+            long maxIngestJumpMs) {
 
         public Validation {
             positive(maxImpliedSpeedKt, "processor.validation.max-implied-speed-kt");
@@ -57,6 +58,7 @@ public record ProcessorProperties(
             }
             positive(speedMaxKt, "processor.validation.speed-max-kt");
             positive(futureSkewMs, "processor.validation.future-skew-ms");
+            positive(maxIngestJumpMs, "processor.validation.max-ingest-jump-ms");
         }
     }
 
