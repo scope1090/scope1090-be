@@ -99,6 +99,16 @@ setTimeout(() => ws.close(), 10000);'
 - 느린 클라이언트로 종료된 세션 수: `curl -s localhost:8080/actuator/prometheus | grep api_ws_slow_closed_total`
 - `scope1090-fe`: `SCOPE_API_TARGET=http://127.0.0.1:8080 npm run dev` 후 `localhost:5173`에서 상태 표시줄이 "실시간"이고 "표시 N대"가 나온다.
 
+## 검색
+
+```bash
+curl -s "localhost:8080/api/v1/aircraft/search?q=kal"    # 콜사인 접두 일치(대소문자 무시)
+curl -s "localhost:8080/api/v1/aircraft/search?q=71c5"   # icao24 접두 일치
+curl -s "localhost:8080/api/v1/aircraft/search?q=a"      # 400 INVALID_PARAMETER (q는 2~8자)
+```
+
+`aircraft`에 `AircraftView`가 icao24 순으로 최대 20건 나오고 `count`, `stream_now_ms`가 함께 온다. 준비 전에는 503 `NOT_READY`다.
+
 ## 메트릭
 
 ```bash
