@@ -3,10 +3,12 @@ package org.teamerum.processor;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 import org.teamerum.common.model.DlqReason;
+import org.teamerum.common.model.EventType;
 
 @Component
 public class TrackProcessorMetrics {
@@ -17,6 +19,7 @@ public class TrackProcessorMetrics {
     private final Counter duplicates;
     private final Counter lateClean;
     private final Counter lateTooLate;
+    private final Map<EventType, Counter> events = new EnumMap<>(EventType.class);
     private final Map<String, Long> storeSizes = new ConcurrentHashMap<>();
 
     public TrackProcessorMetrics(MeterRegistry registry) {
@@ -39,6 +42,14 @@ public class TrackProcessorMetrics {
                         .register(registry);
         this.lateClean = lateCounter("clean", "순서가 뒤바뀌어 late=true로만 발행한 점 수");
         this.lateTooLate = lateCounter("too_late", "순서가 뒤바뀐 폭이 한도를 넘어 dlq로 보낸 점 수");
+        for (EventType type : EventType.values()) {
+            events.put(
+                    type,
+                    Counter.builder("processor.events")
+                            .description("aircraft.events로 발행한 이벤트 수")
+                            .tag("type", type.name())
+                            .register(registry));
+        }
         Gauge.builder(
                         "processor.store.size",
                         storeSizes,
@@ -83,6 +94,10 @@ public class TrackProcessorMetrics {
                 .description(description)
                 .tag("outcome", outcome)
                 .register(registry);
+    }
+
+    public void recordEvent(EventType type) {
+        events.get(type).increment();
     }
 
     public void updateStoreSize(String taskId, long size) {
