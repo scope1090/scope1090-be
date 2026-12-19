@@ -97,6 +97,28 @@ docker exec scope1090-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot
 
 key `71be99`, 값 `{`를 발행하면 위의 DLQ 확인에서 `source_topic`이 `aircraft.clean`인 `PARSE_ERROR` 봉투가 나온다. 메트릭은 `sink="mysql"` 태그로 확인한다.
 
+### 이벤트 저장 (flight_events)
+
+앱을 띄운 뒤 `aircraft.events`에 발행한다. 그룹은 `sink-mysql-events`다.
+
+```bash
+docker exec -i scope1090-kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:9092 \
+  --topic aircraft.events --property parse.key=true
+```
+
+```
+71be98	{"schema_version":1,"event_id":"TAKEOFF:71be98:1797206401000","type":"TAKEOFF","icao24":"71be98","callsign":"KAL123","ts_event_ms":1797206401000,"lat":37.46,"lon":126.44,"airport_icao":"RKSI","details":{"airport_match_km":3.2}}
+```
+
+같은 줄을 두 번 발행해도 1행이다.
+
+```bash
+docker exec scope1090-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot scope1090_data \
+  -e "SELECT event_id, type, icao24, airport_icao, details FROM flight_events WHERE icao24=\"71be98\""'
+```
+
+key `71be98`, 값 `{`를 발행하면 DLQ 확인에서 `source_topic`이 `aircraft.events`인 `PARSE_ERROR` 봉투가 나온다. 메트릭은 `sink="mysql_events"` 태그로 확인한다.
+
 ## 파티션 관리
 
 sink-mysql을 시작하면 바로 한 번, 이후 매일 00:05 UTC에 `PartitionManager`가 실행된다. 오늘부터 7일 뒤(`sink.mysql.partition.ahead-days`)까지 파티션이 있도록 `pmax`를 쪼개 추가하고, 30일(`retention-days`)이 지난 파티션은 삭제한다. 이미 있으면 아무것도 하지 않는다.

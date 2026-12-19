@@ -14,7 +14,8 @@ public class SinkMetrics {
 
     public enum Sink {
         REDIS,
-        MYSQL
+        MYSQL,
+        MYSQL_EVENTS
     }
 
     public enum SkipReason {
