@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.teamerum.api.agent.llm.LlmClientException;
 import org.teamerum.api.port.AircraftStoreUnavailableException;
 import org.teamerum.api.port.CorruptAircraftStateException;
 import org.teamerum.api.port.EventStoreUnavailableException;
@@ -17,7 +18,8 @@ import org.teamerum.api.port.TrackStoreUnavailableException;
             AircraftController.class,
             TrackController.class,
             EventController.class,
-            AirportController.class
+            AirportController.class,
+            AgentController.class
         })
 class ApiExceptionHandler {
 
@@ -56,6 +58,12 @@ class ApiExceptionHandler {
                 "UPSTREAM_UNAVAILABLE",
                 "event store unavailable",
                 null);
+    }
+
+    @ExceptionHandler(LlmClientException.class)
+    ResponseEntity<ErrorResponse> handle(LlmClientException e) {
+        log.warn("LLM 호출 실패 (status={})", e.statusCode(), e);
+        return response(HttpStatus.BAD_GATEWAY, "UPSTREAM_UNAVAILABLE", "llm unavailable", null);
     }
 
     @ExceptionHandler(CorruptAircraftStateException.class)

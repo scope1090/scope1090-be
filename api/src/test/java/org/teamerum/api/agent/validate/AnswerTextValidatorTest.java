@@ -1,0 +1,190 @@
+package org.teamerum.api.agent.validate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.teamerum.api.agent.tool.ToolCallRecord;
+import org.teamerum.api.agent.tool.ToolResult;
+import org.teamerum.api.agent.validate.AgentAnswer.Claim;
+import org.teamerum.api.agent.validate.Violation.Code;
+
+class AnswerTextValidatorTest {
+
+    private static ToolCallRecord ok(String callId, Object data) {
+        return new ToolCallRecord(
+                callId, "get_aircraft_detail", Map.of(), ToolResult.ok(callId, data));
+    }
+
+    private static AgentAnswer answer(String text, Claim... claims) {
+        return new AgentAnswer(text, List.of(claims), null, "", List.of());
+    }
+
+    private static final Map<String, Object> DETAIL =
+            Map.of(
+                    "icao24",
+                    "71be01",
+                    "callsign",
+                    "KAL123",
+                    "alt_baro_ft",
+                    12000,
+                    "gs_kt",
+                    250.5,
+                    "age_sec",
+                    3);
+
+    private static List<Violation> check(AgentAnswer answer, ToolCallRecord... calls) {
+        return AnswerTextValidator.validate(answer, List.of(calls));
+    }
+
+    @Test
+    void 본문_숫자가_claims에_있으면_통과한다() {
+        var violations =
+                check(
+                        answer("고도는 12000ft입니다.", new Claim("alt_baro_ft", 12000, "call_1")),
+                        ok("call_1", DETAIL));
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void 본문_숫자가_도구_결과에만_있어도_통과한다() {
+        assertThat(check(answer("속도는 250.5kt입니다."), ok("call_1", DETAIL))).isEmpty();
+    }
+
+    @Test
+    void 쉼표_표기와_소수_끝자리_0은_같은_숫자로_본다() {
+        assertThat(check(answer("고도 12,000ft, 속도 250.50kt"), ok("call_1", DETAIL))).isEmpty();
+    }
+
+    @Test
+    void 결과에_없는_숫자는_NUMBER_NOT_IN_RESULT다() {
+        var violations = check(answer("고도는 13000ft입니다."), ok("call_1", DETAIL));
+
+        assertThat(violations).hasSize(1);
+        assertThat(violations.get(0).code()).isEqualTo(Code.NUMBER_NOT_IN_RESULT);
+        assertThat(violations.get(0).detail()).contains("13000");
+    }
+
+    @Test
+    void 한글_바로_앞뒤에_붙은_숫자도_검사한다() {
+        var violations = check(answer("약13000피트로 비행 중입니다."), ok("call_1", DETAIL));
+
+        assertThat(violations)
+                .extracting(Violation::code)
+                .containsExactly(Code.NUMBER_NOT_IN_RESULT);
+    }
+
+    @Test
+    void 콜사인과_ICAO_안의_숫자는_결과의_문자열에_있으면_통과한다() {
+        assertThat(check(answer("KAL123(71be01)이 비행 중입니다."), ok("call_1", DETAIL))).isEmpty();
+    }
+
+    @Test
+    void 같은_숫자가_여러_번_나와도_위반은_한_번이다() {
+        var violations = check(answer("777ft, 다시 말해 777ft입니다."), ok("call_1", DETAIL));
+
+        assertThat(violations).hasSize(1);
+    }
+
+    @Test
+    void 숫자가_없는_본문은_위반이_없다() {
+        assertThat(check(answer("조건에 맞는 항공기를 찾지 못했습니다."))).isEmpty();
+    }
+
+    @Test
+    void age_sec이_60_이하면_현재라고_쓸_수_있다() {
+        var violations =
+                check(
+                        answer("현재 고도는 12000ft입니다.", new Claim("alt_baro_ft", 12000, "call_1")),
+                        ok("call_1", DETAIL));
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void age_sec이_60을_넘으면_현재는_STALE_CURRENT다() {
+        var stale = Map.of("alt_baro_ft", 12000, "age_sec", 180);
+
+        var violations = check(answer("현재 고도는 12000ft입니다."), ok("call_1", stale));
+
+        assertThat(violations).extracting(Violation::code).containsExactly(Code.STALE_CURRENT);
+        assertThat(violations.get(0).detail()).contains("180");
+    }
+
+    @Test
+    void 지금도_현재와_같이_취급한다() {
+        var stale = Map.of("alt_baro_ft", 12000, "age_sec", 180);
+
+        var violations = check(answer("지금 고도는 12000ft입니다."), ok("call_1", stale));
+
+        assertThat(violations).extracting(Violation::code).containsExactly(Code.STALE_CURRENT);
+    }
+
+    @Test
+    void 몇_분_전_기준_표기는_age_sec을_분으로_바꾼_숫자를_허용한다() {
+        var stale = Map.of("alt_baro_ft", 12000, "age_sec", 180);
+
+        var violations = check(answer("3분 전 기준 고도는 12000ft입니다."), ok("call_1", stale));
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void 근거_데이터에_age_sec이_없으면_현재는_STALE_CURRENT다() {
+        var events = Map.of("count", 3);
+
+        var violations = check(answer("현재 이벤트는 3건입니다."), ok("call_1", events));
+
+        assertThat(violations).extracting(Violation::code).containsExactly(Code.STALE_CURRENT);
+    }
+
+    @Test
+    void 목록의_항공기_중_하나라도_오래됐으면_현재는_거부한다() {
+        var list =
+                Map.of(
+                        "aircraft",
+                        List.of(Map.of("age_sec", 5), Map.of("age_sec", 200)),
+                        "count",
+                        2);
+
+        var violations = check(answer("현재 2대가 있습니다."), ok("call_1", list));
+
+        assertThat(violations).extracting(Violation::code).containsExactly(Code.STALE_CURRENT);
+    }
+
+    @Test
+    void claims가_인용한_호출만_신선도_대상이다() {
+        var fresh = Map.of("alt_baro_ft", 12000, "age_sec", 3);
+        var stale = Map.of("alt_baro_ft", 9000, "age_sec", 500);
+
+        var violations =
+                check(
+                        answer("현재 고도는 12000ft입니다.", new Claim("alt_baro_ft", 12000, "call_1")),
+                        ok("call_1", fresh),
+                        ok("call_2", stale));
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void 현재라는_말이_없으면_신선도는_검사하지_않는다() {
+        var stale = Map.of("alt_baro_ft", 12000, "age_sec", 500);
+
+        assertThat(check(answer("고도는 12000ft였습니다."), ok("call_1", stale))).isEmpty();
+    }
+
+    @Test
+    void 데이터가_없던_호출의_숫자는_근거가_되지_않는다() {
+        var noData =
+                new ToolCallRecord(
+                        "call_1", "get_events", Map.of(), ToolResult.noData("call_1", "0건"));
+
+        var violations = check(answer("이벤트는 5건입니다."), noData);
+
+        assertThat(violations)
+                .extracting(Violation::code)
+                .containsExactly(Code.NUMBER_NOT_IN_RESULT);
+    }
+}
