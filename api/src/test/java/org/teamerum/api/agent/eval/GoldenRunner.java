@@ -36,6 +36,9 @@ public final class GoldenRunner {
 
     private static EvalReport.Entry failed(GoldenCase golden, RuntimeException e) {
         return new EvalReport.Entry(
-                golden, CaseScore.failed(golden), List.of(), e.getClass().getSimpleName() + ": " + e.getMessage());
+                golden,
+                CaseScore.failed(golden),
+                List.of(),
+                e.getClass().getSimpleName() + ": " + e.getMessage());
     }
 }

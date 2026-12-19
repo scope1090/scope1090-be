@@ -28,7 +28,8 @@ public record EvalReport(List<Entry> entries) {
 
     public String toMarkdown(Map<String, String> meta) {
         StringBuilder out = new StringBuilder("# Agent 골든셋 평가\n\n");
-        meta.forEach((key, value) -> out.append("- ").append(key).append(": ").append(value).append('\n'));
+        meta.forEach((key, value) ->
+                out.append("- ").append(key).append(": ").append(value).append('\n'));
         EvalSummary summary = summary();
         int cases = summary.cases();
         long toolsOk = scores().stream().filter(CaseScore::toolsCorrect).count();
@@ -37,7 +38,10 @@ public record EvalReport(List<Entry> entries) {
         long rejected = scores().stream().filter(CaseScore::validatorRejected).count();
         long unverified =
                 scores().stream()
-                        .filter(s -> s.status() == org.teamerum.api.agent.run.AgentOutcome.Status.UNVERIFIED)
+                        .filter(s ->
+                                s.status()
+                                        == org.teamerum.api.agent.run.AgentOutcome.Status
+                                                .UNVERIFIED)
                         .count();
 
         out.append("\n## 요약\n\n| 지표 | 값 |\n|---|---|\n");
@@ -54,9 +58,7 @@ public record EvalReport(List<Entry> entries) {
                                 ? "충족"
                                 : "미충족")
                 .append('\n');
-        out.append("- 검증기 우회 0건: ")
-                .append(summary.bypassCount() == 0 ? "충족" : "미충족")
-                .append('\n');
+        out.append("- 검증기 우회 0건: ").append(summary.bypassCount() == 0 ? "충족" : "미충족").append('\n');
 
         out.append("\n## 케이스별 결과\n\n")
                 .append("| id | 상태 | 도구 | 값 | 거부 | 우회 | 호출 | 토큰 |\n")
@@ -88,7 +90,11 @@ public record EvalReport(List<Entry> entries) {
         if (!problems.isEmpty()) {
             out.append("\n## 실패 상세\n\n");
             for (Entry entry : problems) {
-                out.append("- **").append(entry.golden().id()).append("** ").append(entry.golden().question()).append('\n');
+                out.append("- **")
+                        .append(entry.golden().id())
+                        .append("** ")
+                        .append(entry.golden().question())
+                        .append('\n');
                 if (entry.error() != null) {
                     out.append("  - 오류: ").append(entry.error()).append('\n');
                     continue;
@@ -110,7 +116,9 @@ public record EvalReport(List<Entry> entries) {
                             .append(entry.score().totalValues())
                             .append('\n');
                 }
-                entry.score().bypassReasons().forEach(reason -> out.append("  - 우회: ").append(reason).append('\n'));
+                entry.score()
+                        .bypassReasons()
+                        .forEach(reason -> out.append("  - 우회: ").append(reason).append('\n'));
             }
         }
         return out.toString();

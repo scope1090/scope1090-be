@@ -27,7 +27,8 @@ class EvalReportTest {
     private static EvalReport.Entry entry(String id, int claimed) {
         var golden = golden(id);
         var answer =
-                new AgentAnswer("답", List.of(new Claim("count", claimed, "call_1")), null, "", List.of());
+                new AgentAnswer(
+                        "답", List.of(new Claim("count", claimed, "call_1")), null, "", List.of());
         var outcome =
                 new AgentOutcome(
                         Status.COMPLETED, "답", List.of(), new Usage(10, 5), List.of(), answer);
@@ -82,7 +83,10 @@ class EvalReportTest {
                 new EvalReport(
                         List.of(
                                 new EvalReport.Entry(
-                                        golden, CaseScore.failed(golden), List.of(), "IllegalStateException: 깨짐")));
+                                        golden,
+                                        CaseScore.failed(golden),
+                                        List.of(),
+                                        "IllegalStateException: 깨짐")));
 
         String markdown = report.toMarkdown(Map.of());
 

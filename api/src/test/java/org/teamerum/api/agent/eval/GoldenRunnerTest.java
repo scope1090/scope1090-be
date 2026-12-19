@@ -44,7 +44,12 @@ class GoldenRunnerTest {
                         "",
                         List.of());
         return new AgentOutcome(
-                Status.COMPLETED, answer.answer(), List.of(call), new Usage(10, 5), List.of(), answer);
+                Status.COMPLETED,
+                answer.answer(),
+                List.of(call),
+                new Usage(10, 5),
+                List.of(),
+                answer);
     }
 
     @Test

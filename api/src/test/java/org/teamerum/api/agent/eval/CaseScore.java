@@ -16,7 +16,15 @@ public record CaseScore(
 
     public static CaseScore failed(GoldenCase golden) {
         return new CaseScore(
-                golden.id(), null, false, 0, golden.expectedValues().size(), false, List.of(), 0, 0);
+                golden.id(),
+                null,
+                false,
+                0,
+                golden.expectedValues().size(),
+                false,
+                List.of(),
+                0,
+                0);
     }
 
     public boolean valuesCorrect() {
