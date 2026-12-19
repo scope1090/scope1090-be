@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.teamerum.api.agent.prompt.ToolResultFormatter;
 import org.teamerum.api.agent.run.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolStatus;
 
@@ -17,16 +16,6 @@ public final class ClaimValidator {
     private static final int MAX_ACTUAL_VALUES = 3;
 
     private ClaimValidator() {}
-
-    public record Violation(Code code, String detail) {
-
-        public enum Code {
-            UNKNOWN_CALL,
-            CALL_WITHOUT_DATA,
-            FIELD_NOT_FOUND,
-            VALUE_MISMATCH
-        }
-    }
 
     public static List<Violation> validate(AgentAnswer answer, List<ToolCallRecord> calls) {
         Map<String, ToolCallRecord> byId = new HashMap<>();
@@ -58,7 +47,7 @@ public final class ClaimValidator {
                             + "라서 근거로 쓸 데이터가 없습니다");
         }
         Set<Object> actual = new LinkedHashSet<>();
-        collect(data(call), claim.field(), actual);
+        collect(ResultData.of(call), claim.field(), actual);
         if (actual.isEmpty()) {
             return violation(
                     Violation.Code.FIELD_NOT_FOUND,
@@ -82,12 +71,6 @@ public final class ClaimValidator {
 
     private static Optional<Violation> violation(Violation.Code code, String detail) {
         return Optional.of(new Violation(code, detail));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Object data(ToolCallRecord call) {
-        Object tree = ToolResultFormatter.tree(call.result());
-        return tree instanceof Map<?, ?> map ? ((Map<String, Object>) map).get("data") : null;
     }
 
     private static void collect(Object node, String field, Set<Object> out) {

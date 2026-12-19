@@ -8,8 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.teamerum.api.agent.run.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.api.agent.validate.AgentAnswer.Claim;
-import org.teamerum.api.agent.validate.ClaimValidator.Violation;
-import org.teamerum.api.agent.validate.ClaimValidator.Violation.Code;
+import org.teamerum.api.agent.validate.Violation.Code;
 
 class ClaimValidatorTest {
 
