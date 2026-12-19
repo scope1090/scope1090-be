@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.teamerum.api.adapter.out.mysql.FlightEventMapper">
+
+    <select id="find" resultType="org.teamerum.api.adapter.out.mysql.FlightEventRow">
+        SELECT event_id, type, icao24, callsign, ts_event_ms, lat, lon, airport_icao, details
+        FROM flight_events
+        <where>
+            <if test="q.type != null">AND type = #{q.type}</if>
+            <if test="q.icao24 != null">AND icao24 = #{q.icao24}</if>
+            <if test="q.airport != null">AND airport_icao = #{q.airport}</if>
+            <if test="q.fromMs != null">AND ts_event_ms &gt;= #{q.fromMs}</if>
+            <if test="q.toMs != null">AND ts_event_ms &lt;= #{q.toMs}</if>
+        </where>
+        ORDER BY ts_event_ms DESC, event_id DESC
+        LIMIT #{q.limit}
+    </select>
+</mapper>
