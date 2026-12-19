@@ -23,12 +23,14 @@ public final class AdsbParser {
 
     /**
      * @param source AircraftReport.SOURCE_ADSB_FI 등
-     * @param tsIngestMs 응답을 받은 시각(벽시계)
+     * @param tsIngestMs 응답을 받은 시각(벽시계). source가 replay이면 쓰지 않고 응답의 now를 쓴다
      * @throws IllegalArgumentException JSON이 깨졌거나 now가 없을 때
      */
     public ParseResult parse(String body, String source, long tsIngestMs) {
         Response response = read(body);
         long now = response.now();
+        // 리플레이의 now는 시뮬레이션 시계라서, 벽시계를 쓰면 ts_event_ms가 ts_ingest_ms보다 늦어질 수 있다
+        long ingestMs = AircraftReport.SOURCE_REPLAY.equals(source) ? now : tsIngestMs;
         List<Ac> aircraft = response.ac() == null ? List.of() : response.ac();
         List<AircraftReport> reports = new ArrayList<>();
         Map<DropReason, Integer> dropped = new EnumMap<>(DropReason.class);
@@ -36,7 +38,7 @@ public final class AdsbParser {
             if (ac == null) {
                 continue;
             }
-            AircraftReport report = toReport(ac, now, source, tsIngestMs, dropped);
+            AircraftReport report = toReport(ac, now, source, ingestMs, dropped);
             if (report != null) {
                 reports.add(report);
             }

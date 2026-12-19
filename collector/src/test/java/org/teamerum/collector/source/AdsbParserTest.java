@@ -65,6 +65,29 @@ class AdsbParserTest {
     }
 
     @Test
+    void replay면_ts_ingest는_응답의_now이고_그_외에는_수신_시각이다() {
+        String json = fixture("adsb_fi_circle0.json");
+
+        assertThat(parser.parse(json, AircraftReport.SOURCE_REPLAY, INGEST).reports())
+                .isNotEmpty()
+                .allMatch(r -> r.tsIngestMs() == 1797164808001L);
+        assertThat(parser.parse(json, FI, INGEST).reports())
+                .isNotEmpty()
+                .allMatch(r -> r.tsIngestMs() == INGEST);
+        assertThat(parser.parse(json, AircraftReport.SOURCE_ADSB_LOL, INGEST).reports())
+                .isNotEmpty()
+                .allMatch(r -> r.tsIngestMs() == INGEST);
+    }
+
+    @Test
+    void replay에서는_ts_event가_ts_ingest를_넘지_않는다() {
+        ParseResult result =
+                parser.parse(fixture("adsb_fi_circle1.json"), AircraftReport.SOURCE_REPLAY, INGEST);
+
+        assertThat(result.reports()).isNotEmpty().allMatch(r -> r.tsEventMs() <= r.tsIngestMs());
+    }
+
+    @Test
     void ground이면_고도를_생략하고_onGround가_true이다() {
         AircraftReport r =
                 find(parser.parse(fixture("adsb_fi_circle0.json"), FI, INGEST), "71c063");

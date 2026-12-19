@@ -3,11 +3,26 @@ package org.teamerum.collector.config;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.teamerum.common.geo.Bbox;
+import org.teamerum.common.model.AircraftReport;
 
 @ConfigurationProperties(prefix = "collector")
-public record CollectorProperties(Bbox bbox, Adsb adsb) {
+public record CollectorProperties(String source, Bbox bbox, Adsb adsb) {
+
+    /** 발행할 수 있는 source 값. opensky는 어댑터가 없어 제외한다(D17). */
+    private static final List<String> SOURCES =
+            List.of(
+                    AircraftReport.SOURCE_ADSB_FI,
+                    AircraftReport.SOURCE_ADSB_LOL,
+                    AircraftReport.SOURCE_REPLAY);
 
     public CollectorProperties {
+        if (source == null || source.isBlank()) {
+            source = AircraftReport.SOURCE_ADSB_FI;
+        }
+        if (!SOURCES.contains(source)) {
+            throw new IllegalArgumentException(
+                    "collector.source must be one of " + SOURCES + " but was " + source);
+        }
         if (bbox == null) {
             throw new IllegalArgumentException("collector.bbox is required");
         }

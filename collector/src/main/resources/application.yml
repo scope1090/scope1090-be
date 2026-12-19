@@ -26,6 +26,7 @@ management:
         include: health,info,prometheus
 
 collector:
+  source: adsb_fi
   polling:
     enabled: true
   bbox:

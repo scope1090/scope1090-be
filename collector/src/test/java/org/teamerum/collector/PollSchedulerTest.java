@@ -35,6 +35,7 @@ class PollSchedulerTest {
         clock = mock(Clock.class);
         CollectorProperties props =
                 new CollectorProperties(
+                        "adsb_fi",
                         new Bbox(33, 124, 39, 132),
                         new CollectorProperties.Adsb(
                                 "https://example.test",

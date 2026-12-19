@@ -38,8 +38,13 @@ class AdsbPollerTest {
     @BeforeEach
     void setUp() {
         adapter = mock(AdsbAdapter.class);
+        poller = pollerFor("adsb_fi");
+    }
+
+    private AdsbPoller pollerFor(String source) {
         CollectorProperties props =
                 new CollectorProperties(
+                        source,
                         new Bbox(33, 124, 39, 132),
                         new CollectorProperties.Adsb(
                                 "https://example.test",
@@ -51,7 +56,7 @@ class AdsbPollerTest {
                                 5000,
                                 List.of(C0, C1)));
         Clock clock = Clock.fixed(Instant.ofEpochMilli(INGEST), ZoneOffset.UTC);
-        poller = new AdsbPoller(props, adapter, clock, sleeps::add);
+        return new AdsbPoller(props, adapter, clock, sleeps::add);
     }
 
     @Test
@@ -69,6 +74,32 @@ class AdsbPollerTest {
         assertThat(result.reports()).allMatch(r -> r.tsIngestMs() == INGEST);
         assertThat(result.reports())
                 .allMatch(r -> AircraftReport.SOURCE_ADSB_FI.equals(r.source()));
+    }
+
+    @Test
+    void 발행하는_source는_설정값을_따른다() {
+        when(adapter.fetch(C0)).thenReturn(ok("adsb_fi_circle0.json"));
+        when(adapter.fetch(C1)).thenReturn(ok("adsb_fi_circle1.json"));
+
+        assertThat(pollerFor("replay").pollOnce().reports())
+                .isNotEmpty()
+                .allMatch(r -> AircraftReport.SOURCE_REPLAY.equals(r.source()));
+        assertThat(pollerFor("adsb_lol").pollOnce().reports())
+                .isNotEmpty()
+                .allMatch(r -> AircraftReport.SOURCE_ADSB_LOL.equals(r.source()));
+    }
+
+    @Test
+    void replay면_ts_ingest는_수신_시각이_아니라_응답의_now다() {
+        when(adapter.fetch(C0)).thenReturn(ok("adsb_fi_circle0.json"));
+        when(adapter.fetch(C1)).thenReturn(ok("adsb_fi_circle1.json"));
+
+        PollResult result = pollerFor("replay").pollOnce();
+
+        assertThat(result.reports())
+                .isNotEmpty()
+                .allMatch(r -> r.tsIngestMs() != INGEST)
+                .allMatch(r -> r.tsEventMs() <= r.tsIngestMs());
     }
 
     @Test

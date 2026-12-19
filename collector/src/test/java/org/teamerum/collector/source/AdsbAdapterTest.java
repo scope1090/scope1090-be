@@ -151,6 +151,7 @@ class AdsbAdapterTest {
         String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
         CollectorProperties props =
                 new CollectorProperties(
+                        "adsb_fi",
                         new Bbox(33, 124, 39, 132),
                         new CollectorProperties.Adsb(
                                 baseUrl,
