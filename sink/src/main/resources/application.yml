@@ -41,6 +41,9 @@ sink:
   mysql:
     batch-size: 5000
     batch-interval-ms: 1000
+    partition:
+      ahead-days: 7
+      retention-days: 30
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
