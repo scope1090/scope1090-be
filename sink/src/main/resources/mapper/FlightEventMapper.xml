@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.teamerum.sink.adapter.out.mysql.FlightEventMapper">
+
+    <insert id="insert">
+        INSERT INTO flight_events (event_id, type, icao24, callsign, ts_event_ms, lat, lon,
+            airport_icao, details)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.event.eventId}, #{row.type}, #{row.event.icao24}, #{row.event.callsign},
+            #{row.event.tsEventMs}, #{row.event.lat}, #{row.event.lon}, #{row.event.airportIcao},
+            #{row.details})
+        </foreach>
+        ON DUPLICATE KEY UPDATE event_id=event_id
+    </insert>
+</mapper>
