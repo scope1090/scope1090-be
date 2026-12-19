@@ -23,9 +23,13 @@ import org.teamerum.api.agent.run.AgentOutcome.Status;
 import org.teamerum.api.agent.tool.AircraftTools;
 import org.teamerum.api.agent.tool.AirportTools;
 import org.teamerum.api.agent.tool.EventTools;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolRegistry;
 import org.teamerum.api.agent.tool.ToolStatus;
 import org.teamerum.api.agent.tool.TrackTools;
+import org.teamerum.api.agent.validate.AgentAnswer;
+import org.teamerum.api.agent.validate.AnswerChecker;
+import org.teamerum.api.agent.validate.Violation;
 import org.teamerum.api.live.LiveIndex;
 import org.teamerum.api.track.TrackPoint;
 
@@ -45,7 +49,13 @@ class QueryAgentTest {
                                     new TrackPoint(0, 37.0, 126.0, 1_000, 200.0, 90.0),
                                     new TrackPoint(10_000, 38.0, 126.0, 3_000, 300.0, 90.0))));
     private final QueryAgent agent =
-            new QueryAgent(llm, registry, SYSTEM, AgentLimits.defaults(), clock);
+            new QueryAgent(
+                    llm,
+                    registry,
+                    SYSTEM,
+                    AgentLimits.defaults(),
+                    clock,
+                    (text, calls) -> new AnswerChecker.Result(null, List.of()));
 
     @Test
     void 도구_없이_바로_답하면_그_답을_돌려준다() {
@@ -223,6 +233,114 @@ class QueryAgentTest {
 
         assertThat(outcome.status()).isEqualTo(Status.OUTPUT_TRUNCATED);
         assertThat(outcome.text()).isEqualTo("중간까지");
+    }
+
+    private static final Violation PROBLEM =
+            new Violation(Violation.Code.VALUE_MISMATCH, "claims[0]: 값이 다릅니다");
+
+    private QueryAgent agentWith(AnswerChecker checker) {
+        return new QueryAgent(llm, registry, SYSTEM, AgentLimits.defaults(), clock, checker);
+    }
+
+    private static AnswerChecker.Result problem() {
+        return new AnswerChecker.Result(null, List.of(PROBLEM));
+    }
+
+    @Test
+    void 검증을_통과하면_파싱된_답변_문장을_돌려준다() {
+        var parsed = new AgentAnswer("검증된 답", List.of(), null, "메모", List.of());
+        llm.add(answer("{\"answer\":\"원문\"}", 100, 20));
+
+        var outcome =
+                agentWith((text, calls) -> new AnswerChecker.Result(parsed, List.of())).run("질문");
+
+        assertThat(outcome.status()).isEqualTo(Status.COMPLETED);
+        assertThat(outcome.text()).isEqualTo("검증된 답");
+        assertThat(outcome.answer()).isSameAs(parsed);
+        assertThat(outcome.violations()).isEmpty();
+    }
+
+    @Test
+    void 검증에_실패하면_사유를_알려주고_한_번_다시_답하게_한다() {
+        var results =
+                new ArrayDeque<>(List.of(problem(), new AnswerChecker.Result(null, List.of())));
+        llm.add(answer("첫 답", 100, 20));
+        llm.add(answer("고친 답", 100, 20));
+
+        var outcome = agentWith((text, calls) -> results.poll()).run("질문");
+
+        assertThat(outcome.status()).isEqualTo(Status.COMPLETED);
+        assertThat(outcome.text()).isEqualTo("고친 답");
+        assertThat(outcome.violations()).containsExactly(PROBLEM);
+        assertThat(llm.requests).hasSize(2);
+        var retry = llm.requests.get(1).messages();
+        assertThat(retry).hasSize(3);
+        assertThat(retry.get(1).role()).isEqualTo(LlmMessage.Role.ASSISTANT);
+        var feedback = (ContentBlock.Text) retry.get(2).content().get(0);
+        assertThat(retry.get(2).role()).isEqualTo(LlmMessage.Role.USER);
+        assertThat(feedback.text()).contains("검증을 통과하지 못했습니다").contains("claims[0]: 값이 다릅니다");
+    }
+
+    @Test
+    void 다시_답해도_실패하면_확인_불가로_끝내고_다시_묻지_않는다() {
+        llm.add(answer("첫 답", 100, 20));
+        llm.add(answer("둘째 답", 100, 20));
+
+        var outcome = agentWith((text, calls) -> problem()).run("질문");
+
+        assertThat(outcome.status()).isEqualTo(Status.UNVERIFIED);
+        assertThat(outcome.text()).startsWith("확인 불가");
+        assertThat(outcome.violations()).containsExactly(PROBLEM, PROBLEM);
+        assertThat(outcome.answer()).isNull();
+        assertThat(llm.requests).hasSize(2);
+    }
+
+    @Test
+    void 잘린_답변은_검증하지_않는다() {
+        llm.add(
+                new LlmResponse(
+                        List.of(new ContentBlock.Text("중간까지")),
+                        StopReason.MAX_TOKENS,
+                        new Usage(100, 1_024)));
+        var calledWith = new ArrayList<String>();
+
+        var outcome =
+                agentWith(
+                                (text, calls) -> {
+                                    calledWith.add(text);
+                                    return problem();
+                                })
+                        .run("질문");
+
+        assertThat(outcome.status()).isEqualTo(Status.OUTPUT_TRUNCATED);
+        assertThat(calledWith).isEmpty();
+    }
+
+    @Test
+    void 토큰을_이미_다_썼으면_다시_답하게_하지_않고_토큰_상한으로_끝낸다() {
+        llm.add(answer("첫 답", 15_000, 6_000));
+
+        var outcome = agentWith((text, calls) -> problem()).run("질문");
+
+        assertThat(outcome.status()).isEqualTo(Status.TOKEN_BUDGET);
+        assertThat(outcome.violations()).containsExactly(PROBLEM);
+        assertThat(llm.requests).hasSize(1);
+    }
+
+    @Test
+    void 검증에_쓰이는_호출_기록은_도구_결과_원본을_담는다() {
+        llm.add(toolCall("tu_1", track(0, 10_000)));
+        llm.add(answer("답", 100, 20));
+        var seen = new ArrayList<Integer>();
+
+        agentWith(
+                        (text, calls) -> {
+                            seen.add(calls.size());
+                            return new AnswerChecker.Result(null, List.of());
+                        })
+                .run("질문");
+
+        assertThat(seen).containsExactly(1);
     }
 
     private static Map<String, Object> track(long fromMs, long toMs) {

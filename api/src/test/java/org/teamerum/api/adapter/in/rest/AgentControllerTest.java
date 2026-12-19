@@ -19,8 +19,9 @@ import org.teamerum.api.agent.run.AgentRunner;
 import org.teamerum.api.agent.run.AgentService;
 import org.teamerum.api.agent.run.QuestionCache;
 import org.teamerum.api.agent.run.SlidingWindowLimiter;
-import org.teamerum.api.agent.run.ToolCallRecord;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
+import org.teamerum.api.agent.validate.AgentAnswer;
 
 class AgentControllerTest {
 
@@ -28,11 +29,13 @@ class AgentControllerTest {
     private Status nextStatus = Status.COMPLETED;
     private String nextText = "답변";
     private List<ToolCallRecord> nextCalls = List.of();
+    private AgentAnswer nextAnswer;
 
     private final AgentRunner runner =
             question -> {
                 asked.add(question);
-                return new AgentOutcome(nextStatus, nextText, nextCalls, new Usage(100, 20));
+                return new AgentOutcome(
+                        nextStatus, nextText, nextCalls, new Usage(100, 20), List.of(), nextAnswer);
             };
 
     private AgentController controller(int limitPerMinute) {
@@ -76,6 +79,48 @@ class AgentControllerTest {
         assertThat(response.toolCalls().get(0).callId()).isEqualTo("call_1");
         assertThat(response.toolCalls().get(0).tool()).isEqualTo("get_events");
         assertThat(response.toolCalls().get(0).status()).isEqualTo("no_data");
+    }
+
+    @Test
+    void 검증된_답변은_확인된_사실과_추정을_나누어_돌려준다() {
+        nextAnswer =
+                new AgentAnswer(
+                        "고도는 12000ft입니다.",
+                        List.of(new AgentAnswer.Claim("alt_baro_ft", 12000, "call_1")),
+                        1_765_595_003_000L,
+                        "데이터는 3초 전 기준",
+                        List.of("call_1"));
+
+        var response = controller(20).query(request("질문"));
+
+        assertThat(response.claims()).hasSize(1);
+        assertThat(response.claims().get(0).field()).isEqualTo("alt_baro_ft");
+        assertThat(response.claims().get(0).value()).isEqualTo(12000);
+        assertThat(response.claims().get(0).sourceCallId()).isEqualTo("call_1");
+        assertThat(response.factsAsOfStreamMs()).isEqualTo(1_765_595_003_000L);
+        assertThat(response.confidenceNote()).isEqualTo("데이터는 3초 전 기준");
+    }
+
+    @Test
+    void 검증된_답변이_없으면_claims는_비어_있고_나머지는_생략된다() {
+        nextStatus = Status.UNVERIFIED;
+
+        var response = controller(20).query(request("질문"));
+
+        assertThat(response.claims()).isEmpty();
+        assertThat(response.factsAsOfStreamMs()).isNull();
+        assertThat(response.confidenceNote()).isNull();
+    }
+
+    @Test
+    void 확인_불가_응답도_상태와_본문을_그대로_내려준다() {
+        nextStatus = Status.UNVERIFIED;
+        nextText = "확인 불가: 도구 결과로 검증되지 않아 답변을 제공할 수 없습니다.";
+
+        var response = controller(20).query(request("질문"));
+
+        assertThat(response.status()).isEqualTo("unverified");
+        assertThat(response.answer()).startsWith("확인 불가");
     }
 
     @Test

@@ -22,6 +22,7 @@ import org.teamerum.api.agent.tool.AirportTools;
 import org.teamerum.api.agent.tool.EventTools;
 import org.teamerum.api.agent.tool.ToolRegistry;
 import org.teamerum.api.agent.tool.TrackTools;
+import org.teamerum.api.agent.validate.DefaultAnswerChecker;
 import org.teamerum.api.airport.AirportDirectory;
 import org.teamerum.api.live.LiveIndex;
 import org.teamerum.api.port.AircraftReader;
@@ -82,7 +83,8 @@ public class AgentConfig {
 
     @Bean
     AgentRunner agentRunner(LlmClient llm, ToolRegistry tools, AgentLimits limits, Clock clock) {
-        return new QueryAgent(llm, tools, AgentPrompt.SYSTEM, limits, clock);
+        return new QueryAgent(
+                llm, tools, AgentPrompt.SYSTEM, limits, clock, new DefaultAnswerChecker());
     }
 
     @Bean

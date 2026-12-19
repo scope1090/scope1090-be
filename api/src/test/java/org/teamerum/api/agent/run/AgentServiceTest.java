@@ -15,7 +15,9 @@ import org.slf4j.LoggerFactory;
 import org.teamerum.api.agent.llm.LlmClientException;
 import org.teamerum.api.agent.llm.Usage;
 import org.teamerum.api.agent.run.AgentOutcome.Status;
+import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
+import org.teamerum.api.agent.validate.Violation;
 
 class AgentServiceTest {
 
@@ -25,6 +27,7 @@ class AgentServiceTest {
     private Status nextStatus = Status.COMPLETED;
     private List<ToolCallRecord> nextCalls = List.of();
     private RuntimeException nextFailure;
+    private List<Violation> nextViolations = List.of();
 
     private final AgentRunner runner =
             question -> {
@@ -32,7 +35,13 @@ class AgentServiceTest {
                 if (nextFailure != null) {
                     throw nextFailure;
                 }
-                return new AgentOutcome(nextStatus, "답:" + question, nextCalls, new Usage(10, 4));
+                return new AgentOutcome(
+                        nextStatus,
+                        "답:" + question,
+                        nextCalls,
+                        new Usage(10, 4),
+                        nextViolations,
+                        null);
             };
 
     @Test
@@ -135,6 +144,20 @@ class AgentServiceTest {
         assertThat(count("agent.tool.calls", "tool", "search_aircraft")).isEqualTo(1);
         assertThat(count("agent.tokens", "direction", "input")).isEqualTo(10);
         assertThat(count("agent.tokens", "direction", "output")).isEqualTo(4);
+    }
+
+    @Test
+    void 검증_위반은_사유별로_센다() {
+        nextViolations =
+                List.of(
+                        new Violation(Violation.Code.VALUE_MISMATCH, "a"),
+                        new Violation(Violation.Code.VALUE_MISMATCH, "b"),
+                        new Violation(Violation.Code.STALE_CURRENT, "c"));
+
+        service(20).ask("질문");
+
+        assertThat(count("agent.validation.failures", "reason", "value_mismatch")).isEqualTo(2);
+        assertThat(count("agent.validation.failures", "reason", "stale_current")).isEqualTo(1);
     }
 
     @Test

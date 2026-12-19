@@ -9,9 +9,14 @@ public final class ToolResultFormatter {
 
     private ToolResultFormatter() {}
 
-    public static String format(ToolResult<?> result) {
+    public static Object tree(ToolResult<?> result) {
         Object tree = Json.fromJson(Json.toJson(result), Object.class);
         clean(tree);
+        return tree;
+    }
+
+    public static String format(ToolResult<?> result) {
+        Object tree = tree(result);
         String json = Json.toJson(tree).replace("<", "\\u003c");
         return "<tool_result call_id=\"" + result.callId() + "\">\n" + json + "\n</tool_result>";
     }
