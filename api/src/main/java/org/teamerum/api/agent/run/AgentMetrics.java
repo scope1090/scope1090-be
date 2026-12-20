@@ -22,6 +22,14 @@ public class AgentMetrics {
         meters.counter("agent.validation.failures", "reason", reason).increment();
     }
 
+    public void investigation(String status) {
+        meters.counter("agent.investigations", "status", status).increment();
+    }
+
+    public void investigationSkipped(String reason) {
+        meters.counter("agent.investigations.skipped", "reason", reason).increment();
+    }
+
     public void tokens(int input, int output) {
         meters.counter("agent.tokens", "direction", "input").increment(input);
         meters.counter("agent.tokens", "direction", "output").increment(output);

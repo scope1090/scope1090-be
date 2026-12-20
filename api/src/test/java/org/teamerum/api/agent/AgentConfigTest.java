@@ -9,6 +9,8 @@ import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.teamerum.api.agent.investigate.EventInvestigator;
+import org.teamerum.api.agent.investigate.InvestigationCooldown;
+import org.teamerum.api.agent.investigate.InvestigationGate;
 import org.teamerum.api.agent.llm.AnthropicLlmClient;
 import org.teamerum.api.agent.llm.LlmClient;
 import org.teamerum.api.agent.run.AgentRunner;
@@ -66,7 +68,19 @@ class AgentConfigTest {
                             .isInstanceOf(AnthropicLlmClient.class);
                     assertThat(context.getBean(AgentRunner.class)).isInstanceOf(QueryAgent.class);
                     assertThat(context).hasSingleBean(EventInvestigator.class);
+                    assertThat(context).hasSingleBean(InvestigationCooldown.class);
+                    assertThat(context).hasSingleBean(InvestigationGate.class);
                 });
+    }
+
+    @Test
+    void 조사_쿨다운이_0_이하면_기동에_실패한다() {
+        runner.withPropertyValues(
+                        "agent.enabled=true",
+                        "agent.api-key=test-key",
+                        "agent.model=test-model",
+                        "agent.investigator.cooldown-ms=0")
+                .run(context -> assertThat(context).hasFailed());
     }
 
     @Test

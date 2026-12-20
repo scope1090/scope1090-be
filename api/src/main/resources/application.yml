@@ -55,6 +55,12 @@ agent:
   rate-limit-per-minute: 20
   cache-ttl-ms: 60000
   cache-max-entries: 100
+  investigator:
+    cooldown-ms: 600000
+    cooldown-max-entries: 10000
+    max-age-ms: 600000
+    save-attempts: 3
+    save-retry-delay-ms: 2000
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   configuration:

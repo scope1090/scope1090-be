@@ -8,6 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.teamerum.api.agent.investigate.EventInvestigator;
+import org.teamerum.api.agent.investigate.InvestigationCooldown;
+import org.teamerum.api.agent.investigate.InvestigationGate;
 import org.teamerum.api.agent.llm.AnthropicLlmClient;
 import org.teamerum.api.agent.llm.LlmClient;
 import org.teamerum.api.agent.prompt.AgentPrompt;
@@ -105,6 +107,22 @@ public class AgentConfig {
                         clock,
                         new DefaultAnswerChecker());
         return new EventInvestigator(runner, model, clock);
+    }
+
+    @Bean
+    InvestigationCooldown investigationCooldown(
+            Clock clock,
+            @Value("${agent.investigator.cooldown-ms:600000}") long cooldownMs,
+            @Value("${agent.investigator.cooldown-max-entries:10000}") int maxEntries) {
+        return new InvestigationCooldown(clock, cooldownMs, maxEntries);
+    }
+
+    @Bean
+    InvestigationGate investigationGate(
+            Clock clock,
+            InvestigationCooldown cooldown,
+            @Value("${agent.investigator.max-age-ms:600000}") long maxAgeMs) {
+        return new InvestigationGate(clock, maxAgeMs, cooldown);
     }
 
     @Bean
