@@ -164,4 +164,17 @@ class GoldenRunnerTest {
         assertThat(report.entries()).hasSize(3);
         assertThat(report.skipped()).isEmpty();
     }
+
+    @Test
+    void 결과에_상태와_호출한_도구와_응답_앞부분을_상세로_남긴다() {
+        AgentRunner runner = question -> good();
+
+        var report = GoldenRunner.run(List.of(golden("a")), runner);
+
+        assertThat(report.entries().get(0).detail())
+                .contains("상태 COMPLETED")
+                .contains("get_aircraft_detail")
+                .contains("icao24=71be01")
+                .contains("고도는 12000ft입니다.");
+    }
 }

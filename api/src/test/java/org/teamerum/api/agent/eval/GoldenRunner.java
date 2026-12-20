@@ -32,7 +32,8 @@ public final class GoldenRunner {
                                 golden,
                                 GoldenScorer.score(golden, outcome),
                                 outcome.toolCalls().stream().map(ToolCallRecord::tool).toList(),
-                                null));
+                                null,
+                                detail(outcome)));
                 consecutiveFailures = 0;
             } catch (LlmClientException e) {
                 if (e.statusCode() == 401 || e.statusCode() == 403) {
@@ -46,6 +47,31 @@ public final class GoldenRunner {
             }
         }
         return new EvalReport(List.copyOf(entries), List.copyOf(skipped));
+    }
+
+    private static final int TEXT_LIMIT = 300;
+
+    private static String detail(AgentOutcome outcome) {
+        StringBuilder out = new StringBuilder("상태 ").append(outcome.status());
+        if (!outcome.violations().isEmpty()) {
+            out.append("; 검증기 거부 ")
+                    .append(
+                            outcome.violations().stream()
+                                    .map(v -> v.code() + "(" + v.detail() + ")")
+                                    .toList());
+        }
+        if (!outcome.toolCalls().isEmpty()) {
+            out.append("; 호출 ")
+                    .append(
+                            outcome.toolCalls().stream()
+                                    .map(c -> c.tool() + c.input() + "->" + c.result().status())
+                                    .toList());
+        }
+        String text = outcome.text() == null ? "" : outcome.text().replace('\n', ' ');
+        if (text.length() > TEXT_LIMIT) {
+            text = text.substring(0, TEXT_LIMIT) + "...";
+        }
+        return out.append("; 응답 ").append(text).toString();
     }
 
     private static EvalReport.Entry failed(GoldenCase golden, RuntimeException e) {

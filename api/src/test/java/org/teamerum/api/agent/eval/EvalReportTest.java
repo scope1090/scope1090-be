@@ -152,4 +152,16 @@ class EvalReportTest {
 
         assertThat(report.toMarkdown(Map.of())).doesNotContain("중단");
     }
+
+    @Test
+    void 실패_상세에_진단_정보를_함께_적는다() {
+        var base = entry("bad", 2);
+        var entry =
+                new EvalReport.Entry(
+                        base.golden(), base.score(), List.of(), null, "상태 COMPLETED; 응답 틀린 답");
+
+        String markdown = new EvalReport(List.of(entry)).toMarkdown(Map.of());
+
+        assertThat(markdown).contains("- 상세: 상태 COMPLETED; 응답 틀린 답");
+    }
 }

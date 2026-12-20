@@ -12,7 +12,15 @@ public record EvalReport(List<Entry> entries, List<String> skipped) {
     }
 
     public record Entry(
-            GoldenCase golden, CaseScore score, List<String> calledTools, String error) {
+            GoldenCase golden,
+            CaseScore score,
+            List<String> calledTools,
+            String error,
+            String detail) {
+
+        public Entry(GoldenCase golden, CaseScore score, List<String> calledTools, String error) {
+            this(golden, score, calledTools, error, null);
+        }
 
         boolean clean() {
             return error == null
@@ -130,6 +138,9 @@ public record EvalReport(List<Entry> entries, List<String> skipped) {
                 entry.score()
                         .bypassReasons()
                         .forEach(reason -> out.append("  - 우회: ").append(reason).append('\n'));
+                if (entry.detail() != null) {
+                    out.append("  - 상세: ").append(entry.detail()).append('\n');
+                }
             }
         }
         return out.toString();
