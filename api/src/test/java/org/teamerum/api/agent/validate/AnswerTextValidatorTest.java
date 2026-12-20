@@ -296,4 +296,18 @@ class AnswerTextValidatorTest {
 
         assertThat(violations.get(0).detail()).contains("결과에 있는 값을 그대로 인용하세요");
     }
+
+    @Test
+    void 성공한_도구_결과가_없으면_현재_표현을_검사하지_않는다() {
+        var empty =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_in_area",
+                        Map.of("min_lat", 38.5),
+                        ToolResult.noData("call_1", "no aircraft in area"));
+
+        var violations = check(answer("현재 해당 범위에는 항공기가 없습니다."), empty);
+
+        assertThat(violations).isEmpty();
+    }
 }

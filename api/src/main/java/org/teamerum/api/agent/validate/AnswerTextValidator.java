@@ -63,7 +63,7 @@ public final class AnswerTextValidator {
     }
 
     private static List<Violation> freshness(AgentAnswer answer, List<ToolCallRecord> okCalls) {
-        if (NOW_WORDS.stream().noneMatch(answer.answer()::contains)) {
+        if (okCalls.isEmpty() || NOW_WORDS.stream().noneMatch(answer.answer()::contains)) {
             return List.of();
         }
         Set<String> cited = new HashSet<>();
