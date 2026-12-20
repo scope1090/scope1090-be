@@ -51,4 +51,9 @@ class AgentPromptTest {
                 .contains("aircraft[].on_ground")
                 .contains("최대 5개");
     }
+
+    @Test
+    void 현재_표현의_기준_수치를_답변에_쓰지_말라고_안내한다() {
+        assertThat(AgentPrompt.SYSTEM).contains("기준 수치(60)").contains("답변에는 쓰지 않고");
+    }
 }
