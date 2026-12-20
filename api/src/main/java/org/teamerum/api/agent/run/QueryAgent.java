@@ -27,6 +27,10 @@ import org.teamerum.common.Json;
 public class QueryAgent implements AgentRunner {
 
     static final String UNVERIFIED_TEXT = "확인 불가: 도구 결과로 검증되지 않아 답변을 제공할 수 없습니다.";
+    static final String TIMEOUT_TEXT = "응답 시간 제한을 넘어 답변하지 못했습니다.";
+    static final String TOKEN_BUDGET_TEXT = "토큰 사용 한도를 넘어 답변하지 못했습니다.";
+    static final String REPEATED_CALL_TEXT = "같은 조회를 반복하게 되어 중단했습니다. 질문을 바꿔 다시 시도해 주세요.";
+    static final String ITERATION_LIMIT_TEXT = "도구 호출 횟수 한도를 넘어 답변하지 못했습니다.";
 
     private final LlmClient llm;
     private final ToolRegistry tools;
@@ -64,7 +68,7 @@ public class QueryAgent implements AgentRunner {
 
         for (int iteration = 0; iteration < limits.maxIterations(); iteration++) {
             if (clock.millis() - startedAtMs >= limits.timeoutMs()) {
-                return outcome(Status.TIMEOUT, "", calls, usage, violations, null);
+                return outcome(Status.TIMEOUT, TIMEOUT_TEXT, calls, usage, violations, null);
             }
             LlmResponse response =
                     llm.complete(
@@ -101,7 +105,8 @@ public class QueryAgent implements AgentRunner {
                             Status.UNVERIFIED, UNVERIFIED_TEXT, calls, usage, violations, null);
                 }
                 if (usage.total() >= limits.tokenBudget()) {
-                    return outcome(Status.TOKEN_BUDGET, "", calls, usage, violations, null);
+                    return outcome(
+                            Status.TOKEN_BUDGET, TOKEN_BUDGET_TEXT, calls, usage, violations, null);
                 }
                 regenerated = true;
                 messages.add(LlmMessage.assistant(response.content()));
@@ -109,14 +114,21 @@ public class QueryAgent implements AgentRunner {
                 continue;
             }
             if (usage.total() >= limits.tokenBudget()) {
-                return outcome(Status.TOKEN_BUDGET, "", calls, usage, violations, null);
+                return outcome(
+                        Status.TOKEN_BUDGET, TOKEN_BUDGET_TEXT, calls, usage, violations, null);
             }
 
             messages.add(LlmMessage.assistant(response.content()));
             List<ContentBlock.ToolResultBlock> results = new ArrayList<>();
             for (ContentBlock.ToolUse toolUse : toolUses) {
                 if (!seen.add(callKey(toolUse))) {
-                    return outcome(Status.REPEATED_CALL, "", calls, usage, violations, null);
+                    return outcome(
+                            Status.REPEATED_CALL,
+                            REPEATED_CALL_TEXT,
+                            calls,
+                            usage,
+                            violations,
+                            null);
                 }
                 String callId = callIds.next();
                 ToolResult<?> result = tools.execute(callId, toolUse.name(), toolUse.input());
@@ -127,7 +139,8 @@ public class QueryAgent implements AgentRunner {
             }
             messages.add(LlmMessage.toolResults(results));
         }
-        return outcome(Status.ITERATION_LIMIT, "", calls, usage, violations, null);
+        return outcome(
+                Status.ITERATION_LIMIT, ITERATION_LIMIT_TEXT, calls, usage, violations, null);
     }
 
     private static String callKey(ContentBlock.ToolUse toolUse) {

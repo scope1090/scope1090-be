@@ -26,15 +26,20 @@ public final class AnswerTextValidator {
         List<ToolCallRecord> okCalls =
                 calls.stream().filter(call -> call.result().status() == ToolStatus.OK).toList();
         List<Violation> violations = new ArrayList<>();
-        violations.addAll(numbers(answer, okCalls));
+        violations.addAll(numbers(answer, okCalls, calls));
         violations.addAll(freshness(answer, okCalls));
         return List.copyOf(violations);
     }
 
-    private static List<Violation> numbers(AgentAnswer answer, List<ToolCallRecord> okCalls) {
+    private static List<Violation> numbers(
+            AgentAnswer answer, List<ToolCallRecord> okCalls, List<ToolCallRecord> allCalls) {
         Set<String> allowed = new HashSet<>();
         for (ToolCallRecord call : okCalls) {
             addTree(allowed, ResultData.of(call), null);
+        }
+        for (ToolCallRecord call : allCalls) {
+            addTree(allowed, call.input(), null);
+            addWindowUnits(allowed, call.input());
         }
         Map<String, String> unknown = new LinkedHashMap<>();
         Matcher matcher = NUMBER.matcher(answer.answer());
@@ -45,18 +50,20 @@ public final class AnswerTextValidator {
                 unknown.putIfAbsent(normalized, token);
             }
         }
+        String advice =
+                okCalls.isEmpty()
+                        ? "성공한 도구 결과가 없으므로 숫자를 쓰지 말고, '입력이 올바르지 않아 조회하지 못했습니다'처럼 숫자 없이 답하세요"
+                        : "결과에 있는 값을 그대로 인용하세요";
         return unknown.values().stream()
                 .map(token ->
                         new Violation(
                                 Violation.Code.NUMBER_NOT_IN_RESULT,
-                                "answer의 숫자 "
-                                        + token
-                                        + "이(가) claims나 도구 결과에 없습니다. 결과에 있는 값을 그대로 인용하세요"))
+                                "answer의 숫자 " + token + "이(가) claims나 도구 결과에 없습니다. " + advice))
                 .toList();
     }
 
     private static List<Violation> freshness(AgentAnswer answer, List<ToolCallRecord> okCalls) {
-        if (NOW_WORDS.stream().noneMatch(answer.answer()::contains)) {
+        if (okCalls.isEmpty() || NOW_WORDS.stream().noneMatch(answer.answer()::contains)) {
             return List.of();
         }
         Set<String> cited = new HashSet<>();
@@ -115,6 +122,26 @@ public final class AnswerTextValidator {
             if ("age_sec".equals(key) && node instanceof Number n) {
                 addAgeUnits(allowed, new BigDecimal(n.toString()));
             }
+        }
+    }
+
+    private static void addWindowUnits(Set<String> allowed, Map<String, Object> input) {
+        if (input.get("from_ms") instanceof Number from
+                && input.get("to_ms") instanceof Number to) {
+            BigDecimal span =
+                    new BigDecimal(to.toString()).subtract(new BigDecimal(from.toString()));
+            addRatios(allowed, span, 60_000, 3_600_000, 86_400_000);
+        }
+        if (input.get("window_min") instanceof Number minutes) {
+            addRatios(allowed, new BigDecimal(minutes.toString()), 60, 1_440);
+        }
+    }
+
+    private static void addRatios(Set<String> allowed, BigDecimal value, int... divisors) {
+        for (int divisor : divisors) {
+            BigDecimal ratio = value.divide(BigDecimal.valueOf(divisor), 6, RoundingMode.HALF_UP);
+            allowed.add(normalize(ratio.setScale(0, RoundingMode.DOWN).toPlainString()));
+            allowed.add(normalize(ratio.setScale(0, RoundingMode.HALF_UP).toPlainString()));
         }
     }
 

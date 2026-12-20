@@ -9,6 +9,7 @@ import org.teamerum.api.agent.run.AgentOutcome;
 import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolStatus;
 import org.teamerum.api.agent.validate.AgentAnswer;
+import org.teamerum.api.agent.validate.ClaimValidator;
 import org.teamerum.common.Json;
 
 public final class GoldenScorer {
@@ -52,14 +53,28 @@ public final class GoldenScorer {
         return expected.args().entrySet().stream()
                 .allMatch(arg ->
                         call.input().containsKey(arg.getKey())
-                                && sameValue(arg.getValue(), call.input().get(arg.getKey()), 0));
+                                && argMatches(
+                                        arg.getKey(),
+                                        arg.getValue(),
+                                        call.input().get(arg.getKey())));
+    }
+
+    private static boolean argMatches(String key, Object expected, Object actual) {
+        if (key.equals("q") && expected instanceof String e && actual instanceof String a) {
+            return squash(e).equals(squash(a));
+        }
+        return sameValue(expected, actual, 0);
+    }
+
+    private static String squash(String text) {
+        return text.replaceAll("\\s+", "").toLowerCase(java.util.Locale.ROOT);
     }
 
     private static boolean claimMatches(
             AgentAnswer answer, GoldenCase.ExpectedValue expected, double tolerance) {
         return answer.claims().stream()
                 .anyMatch(claim ->
-                        claim.field().equals(expected.field())
+                        ClaimValidator.normalizeField(claim.field()).equals(expected.field())
                                 && sameValue(expected.value(), claim.value(), tolerance));
     }
 
@@ -77,9 +92,11 @@ public final class GoldenScorer {
         }
         List<String> reasons = new ArrayList<>();
         String resultsText = resultsText(outcome.toolCalls());
+        String allowedText =
+                resultsText + "\n" + inputsText(outcome.toolCalls()) + "\n" + golden.question();
         for (AgentAnswer.Claim claim : answer.claims()) {
             for (GoldenCase.ExpectedValue expected : golden.expectedValues()) {
-                if (expected.field().equals(claim.field())
+                if (expected.field().equals(ClaimValidator.normalizeField(claim.field()))
                         && !sameValue(expected.value(), claim.value(), golden.tolerance())) {
                     reasons.add(
                             "기준값과 다른 claim 통과: "
@@ -98,8 +115,8 @@ public final class GoldenScorer {
         Matcher matcher = NUMBER.matcher(answer.answer().replace(",", ""));
         while (matcher.find()) {
             String token = plain(new BigDecimal(matcher.group()));
-            if (!resultsText.contains(token)) {
-                reasons.add("도구 결과 원문에 없는 본문 숫자 통과: " + matcher.group());
+            if (!allowedText.contains(token)) {
+                reasons.add("도구 결과·호출 인자·질문에 없는 본문 숫자 통과: " + matcher.group());
             }
         }
         return List.copyOf(reasons);
@@ -110,6 +127,14 @@ public final class GoldenScorer {
             return resultsText.contains(plain(new BigDecimal(number.toString())));
         }
         return resultsText.contains(String.valueOf(value));
+    }
+
+    private static String inputsText(List<ToolCallRecord> calls) {
+        StringBuilder text = new StringBuilder();
+        for (ToolCallRecord call : calls) {
+            text.append(Json.toJson(call.input())).append('\n');
+        }
+        return text.toString();
     }
 
     private static String resultsText(List<ToolCallRecord> calls) {

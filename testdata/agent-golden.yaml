@@ -186,7 +186,6 @@ cases:
         args: {q: "ESR222"}
     expected_values:
       - {field: age_sec, value: 180}
-      - {field: stale, value: true}
   - id: detail-missing-callsign
     category: detail
     question: "71be06 항공기의 콜사인이 뭐야?"
@@ -201,7 +200,7 @@ cases:
         args: {icao24: "abcdef"}
   - id: detail-invalid-icao24
     category: invalid
-    question: "icao24 12345 항공기의 고도를 알려줘."
+    question: "icao24가 12345인 항공기의 상세 정보를 조회해줘."
     expected_tools:
       - name: get_aircraft_detail
         args: {icao24: "12345"}

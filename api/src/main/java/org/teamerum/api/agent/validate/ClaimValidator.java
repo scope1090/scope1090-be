@@ -47,7 +47,7 @@ public final class ClaimValidator {
                             + "라서 근거로 쓸 데이터가 없습니다");
         }
         Set<Object> actual = new LinkedHashSet<>();
-        collect(ResultData.of(call), claim.field(), actual);
+        collect(ResultData.of(call), normalizeField(claim.field()), actual);
         if (actual.isEmpty()) {
             return violation(
                     Violation.Code.FIELD_NOT_FOUND,
@@ -67,6 +67,11 @@ public final class ClaimValidator {
                             + actual.stream().limit(MAX_ACTUAL_VALUES).toList());
         }
         return Optional.empty();
+    }
+
+    public static String normalizeField(String field) {
+        String last = field.substring(field.lastIndexOf('.') + 1);
+        return last.replaceAll("\\[\\d*]", "");
     }
 
     private static Optional<Violation> violation(Violation.Code code, String detail) {

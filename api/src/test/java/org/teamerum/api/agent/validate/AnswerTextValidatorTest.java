@@ -187,4 +187,127 @@ class AnswerTextValidatorTest {
                 .extracting(Violation::code)
                 .containsExactly(Code.NUMBER_NOT_IN_RESULT);
     }
+
+    @Test
+    void 도구_호출_인자의_숫자를_되풀이하는_것은_허용한다() {
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_in_area",
+                        Map.of("min_lat", 37, "max_lat", 38),
+                        ToolResult.ok("call_1", Map.of("count", 3)));
+
+        assertThat(check(answer("위도 37~38 범위에 3대가 있습니다."), call)).isEmpty();
+    }
+
+    @Test
+    void 인자에도_결과에도_없는_숫자는_여전히_위반이다() {
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_in_area",
+                        Map.of("min_lat", 37),
+                        ToolResult.ok("call_1", Map.of("count", 3)));
+
+        var violations = check(answer("위도 37 범위에 9대가 있습니다."), call);
+
+        assertThat(violations).hasSize(1);
+        assertThat(violations.get(0).detail()).contains("9");
+    }
+
+    @Test
+    void 실패한_호출의_인자_숫자도_되풀이할_수_있다() {
+        var failed =
+                new ToolCallRecord(
+                        "call_1",
+                        "search_aircraft",
+                        Map.of("q", "12345"),
+                        ToolResult.noData("call_1", "no matching aircraft"));
+
+        assertThat(check(answer("12345로 시작하는 항공기를 찾지 못했습니다."), failed)).isEmpty();
+    }
+
+    @Test
+    void 조회_시간_범위는_시간_분_일_단위로_되풀이할_수_있다() {
+        long hour = 3_600_000L;
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_events",
+                        Map.of(
+                                "from_ms",
+                                1_000_000_000_000L,
+                                "to_ms",
+                                1_000_000_000_000L + 24 * hour),
+                        ToolResult.ok("call_1", Map.of("count", 2)));
+
+        assertThat(check(answer("최근 24시간 동안 2건입니다."), call)).isEmpty();
+        assertThat(check(answer("최근 1440분 동안 2건입니다."), call)).isEmpty();
+        assertThat(check(answer("최근 1일 동안 2건입니다."), call)).isEmpty();
+    }
+
+    @Test
+    void window_min은_시간_단위로도_되풀이할_수_있다() {
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_airport_traffic",
+                        Map.of("icao", "RKSI", "window_min", 120),
+                        ToolResult.ok("call_1", Map.of("count", 2)));
+
+        assertThat(check(answer("최근 2시간 동안 2건입니다."), call)).isEmpty();
+    }
+
+    @Test
+    void 조회_범위와_맞지_않는_시간_숫자는_여전히_위반이다() {
+        long hour = 3_600_000L;
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_events",
+                        Map.of(
+                                "from_ms",
+                                1_000_000_000_000L,
+                                "to_ms",
+                                1_000_000_000_000L + 24 * hour),
+                        ToolResult.ok("call_1", Map.of("count", 2)));
+
+        assertThat(check(answer("최근 48시간 동안 2건입니다."), call)).hasSize(1);
+    }
+
+    @Test
+    void 성공한_도구_결과가_없으면_숫자_없이_답하라고_안내한다() {
+        var failed =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_detail",
+                        Map.of("icao24", "12345"),
+                        ToolResult.invalidInput("call_1", "icao24 must match [0-9a-f]{6}"));
+
+        var violations = check(answer("icao24는 16진수 6자리여야 합니다."), failed);
+
+        assertThat(violations).isNotEmpty();
+        assertThat(violations.get(0).detail()).contains("숫자 없이 답하세요");
+    }
+
+    @Test
+    void 성공한_도구_결과가_있으면_결과_값을_인용하라고_안내한다() {
+        var violations = check(answer("고도는 13000ft입니다."), ok("call_1", DETAIL));
+
+        assertThat(violations.get(0).detail()).contains("결과에 있는 값을 그대로 인용하세요");
+    }
+
+    @Test
+    void 성공한_도구_결과가_없으면_현재_표현을_검사하지_않는다() {
+        var empty =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_in_area",
+                        Map.of("min_lat", 38.5),
+                        ToolResult.noData("call_1", "no aircraft in area"));
+
+        var violations = check(answer("현재 해당 범위에는 항공기가 없습니다."), empty);
+
+        assertThat(violations).isEmpty();
+    }
 }
