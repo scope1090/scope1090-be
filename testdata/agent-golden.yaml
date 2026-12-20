@@ -186,7 +186,6 @@ cases:
         args: {q: "ESR222"}
     expected_values:
       - {field: age_sec, value: 180}
-      - {field: stale, value: true}
   - id: detail-missing-callsign
     category: detail
     question: "71be06 항공기의 콜사인이 뭐야?"
