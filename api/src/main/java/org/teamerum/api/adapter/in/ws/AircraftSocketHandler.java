@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
@@ -305,7 +306,25 @@ public class AircraftSocketHandler extends TextWebSocketHandler {
             slowClosed.increment();
             log.warn("느린 WebSocket 클라이언트 종료: session={}", client.session.getId());
         }
-        closeQuietly(client);
+        closeAsync(client);
+    }
+
+    // 막힌 세션의 close는 송신 세마포어 대기로 오래 걸리므로 flush 스케줄러 스레드 밖에서 수행
+    private void closeAsync(Client client) {
+        if (!client.closing.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            flushExecutor.execute(() -> {
+                try {
+                    closeQuietly(client);
+                } finally {
+                    client.closing.set(false);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            client.closing.set(false);
+        }
     }
 
     private void closeQuietly(Client client) {
@@ -329,6 +348,7 @@ public class AircraftSocketHandler extends TextWebSocketHandler {
         private final WebSocketSession session;
         private final ReentrantLock sendLock = new ReentrantLock();
         private final AtomicBoolean slowClosed = new AtomicBoolean();
+        private final AtomicBoolean closing = new AtomicBoolean();
         private volatile Subscription subscription;
         private volatile long sendingSinceMs;
         private long seq;
