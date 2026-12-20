@@ -155,6 +155,7 @@ class QueryAgentTest {
         var outcome = agent.run("질문");
 
         assertThat(outcome.status()).isEqualTo(Status.ITERATION_LIMIT);
+        assertThat(outcome.text()).isEqualTo(QueryAgent.ITERATION_LIMIT_TEXT);
         assertThat(llm.requests).hasSize(8);
         assertThat(outcome.toolCalls()).hasSize(8);
     }
@@ -172,6 +173,7 @@ class QueryAgentTest {
         var outcome = agent.run("질문");
 
         assertThat(outcome.status()).isEqualTo(Status.REPEATED_CALL);
+        assertThat(outcome.text()).isEqualTo(QueryAgent.REPEATED_CALL_TEXT);
         assertThat(outcome.toolCalls()).hasSize(1);
         assertThat(llm.requests).hasSize(2);
     }
@@ -184,6 +186,7 @@ class QueryAgentTest {
         var outcome = agent.run("질문");
 
         assertThat(outcome.status()).isEqualTo(Status.TOKEN_BUDGET);
+        assertThat(outcome.text()).isEqualTo(QueryAgent.TOKEN_BUDGET_TEXT);
         assertThat(llm.requests).hasSize(1);
         assertThat(outcome.toolCalls()).isEmpty();
         assertThat(outcome.usage().total()).isEqualTo(21_000);
@@ -218,6 +221,7 @@ class QueryAgentTest {
         var outcome = agent.run("질문");
 
         assertThat(outcome.status()).isEqualTo(Status.TIMEOUT);
+        assertThat(outcome.text()).isEqualTo(QueryAgent.TIMEOUT_TEXT);
         assertThat(llm.requests).hasSize(1);
     }
 
@@ -323,6 +327,7 @@ class QueryAgentTest {
         var outcome = agentWith((text, calls) -> problem()).run("질문");
 
         assertThat(outcome.status()).isEqualTo(Status.TOKEN_BUDGET);
+        assertThat(outcome.text()).isEqualTo(QueryAgent.TOKEN_BUDGET_TEXT);
         assertThat(outcome.violations()).containsExactly(PROBLEM);
         assertThat(llm.requests).hasSize(1);
     }
