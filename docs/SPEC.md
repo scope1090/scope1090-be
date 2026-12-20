@@ -1038,7 +1038,7 @@ api:
 
 ### 14.1 구조
 
-- `api` 모듈의 패키지 `org.teamerum.api.agent`에 구현한다(읽기 포트만 사용, 쓰기 포트 의존 금지)(별도 서비스 만들지 않음).
+- `api` 모듈의 패키지 `org.teamerum.api.agent`에 구현한다(읽기 포트만 사용, 쓰기 포트 의존 금지. 이상 조사 결과 저장 전용 포트는 14.3 참조)(별도 서비스 만들지 않음).
 - `LlmClient` 인터페이스(구현: Anthropic Messages API, 도구 호출). 설정 `agent.model`(예: `claude-sonnet-5-5`, 검증 필요), 키는
   환경변수 `ANTHROPIC_API_KEY`.
 - Agent 엔드포인트는 **로컬 바인딩(127.0.0.1) + 전역 호출 상한**으로 보호하고, 인증(15장) 적용 후에는 USER 이상만 허용한다. `agent.enabled=false`가 기본이고 명시적으로
