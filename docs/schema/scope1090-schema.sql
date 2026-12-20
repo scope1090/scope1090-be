@@ -64,7 +64,7 @@ CREATE TABLE event_analyses (
   id           BIGINT NOT NULL AUTO_INCREMENT,
   event_id     VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   summary      TEXT NOT NULL,
-  claims       JSON NOT NULL COMMENT '[{text, value, source_call_id}]',
+  claims       JSON NOT NULL COMMENT '[{field, value, source_call_id}]',
   model        VARCHAR(64) CHARACTER SET ascii NOT NULL,
   tokens_in    INT NULL,
   tokens_out   INT NULL,

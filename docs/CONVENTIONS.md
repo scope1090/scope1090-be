@@ -18,7 +18,7 @@
 | 6 | **단위는 이름에**: `alt_baro_ft`, `gs_kt`, `vrate_fpm`, `track_deg`, `ts_event_ms`. 시간은 epoch **밀리초 UTC** `long`. | 단위 혼동(ft/m, kt/km/h)은 조용히 틀린 값을 만든다. | 리뷰 + (선택) 필드명 패턴 ArchUnit |
 | 7 | **icao24는 소문자 hex 6자**로 정규화한다. 파싱하는 곳(collector adapter)에서 한 번만 정규화한다. | 대소문자 차이로 같은 비행기가 둘로 쪼개지는 것을 막는다. Kafka 키/DB PK/Redis 키가 모두 이 값이다. | `common`의 `Icao24` 값 생성자에서 검증 + 단위 테스트 |
 | 8 | **출처 필드 분리**: 소스(adsb.fi 등)에 의존하는 코드는 `collector/source/*Adapter`에만 둔다. 그 뒤로는 `AircraftReport`만 흐른다. | 데이터 소스/형식이 바뀌어도 변경 범위를 collector로 한정한다. | 패키지 의존 규칙(§6-2) |
-| 9 | **LLM은 hot path에 넣지 않는다**(P5 Agent 포함). 읽기 전용 도구만, 수치는 도구 결과로 검증. | 정확성이 요구되고, 지연/비용/비결정성이 파이프라인을 흔들면 안 된다. | Agent 모듈은 별도 consumer group, 쓰기 포트 접근 불가(ArchUnit) |
+| 9 | **LLM은 hot path에 넣지 않는다**(P5 Agent 포함). 읽기 전용 도구만, 수치는 도구 결과로 검증. | 정확성이 요구되고, 지연/비용/비결정성이 파이프라인을 흔들면 안 된다. | Agent 모듈은 별도 consumer group, 쓰기 포트 접근 불가(ArchUnit). 단, 이상 조사 결과 저장 전용 포트 하나만 예외 |
 | 10 | **비밀값은 코드/저장소에 두지 않는다.** `.env`(gitignore) + `.env.example`(키 이름만) | 키 유출 방지 | `.gitignore`, CI의 secret scan
 (gitleaks) |
 
@@ -221,11 +221,19 @@ class ArchitectureTest {
       classes().that().haveSimpleNameEndingWith("Writer").and().resideInAPackage("..port..")
           .should().beInterfaces();
 
-  // api는 쓰기 포트를 쓰지 않는다 (CQRS 분리)
+  // api는 쓰기 포트를 쓰지 않는다 (CQRS 분리). 이상 조사 결과 저장 전용 포트(EventAnalysisWriter)만 예외
   @ArchTest
   static final ArchRule api_no_writers =
       noClasses().that().resideInAPackage("org.teamerum.api..")
-          .should().dependOnClassesThat().haveSimpleNameEndingWith("Writer");
+          .should().dependOnClassesThat(
+              JavaClass.Predicates.simpleNameEndingWith("Writer")
+                  .and(DescribedPredicate.not(JavaClass.Predicates.simpleName("EventAnalysisWriter"))));
+
+  // LLM이 호출하는 도구는 읽기 전용이다. 쓰기 포트에 의존하지 않는다
+  @ArchTest
+  static final ArchRule agent_tools_do_not_write =
+      noClasses().that().resideInAPackage("..agent.tool..")
+          .should().dependOnClassesThat().haveSimpleName("EventAnalysisWriter");
 }
 ```
 
