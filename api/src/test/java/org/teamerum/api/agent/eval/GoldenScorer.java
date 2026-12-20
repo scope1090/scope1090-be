@@ -9,6 +9,7 @@ import org.teamerum.api.agent.run.AgentOutcome;
 import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolStatus;
 import org.teamerum.api.agent.validate.AgentAnswer;
+import org.teamerum.api.agent.validate.ClaimValidator;
 import org.teamerum.common.Json;
 
 public final class GoldenScorer {
@@ -59,7 +60,7 @@ public final class GoldenScorer {
             AgentAnswer answer, GoldenCase.ExpectedValue expected, double tolerance) {
         return answer.claims().stream()
                 .anyMatch(claim ->
-                        claim.field().equals(expected.field())
+                        ClaimValidator.normalizeField(claim.field()).equals(expected.field())
                                 && sameValue(expected.value(), claim.value(), tolerance));
     }
 
@@ -79,7 +80,7 @@ public final class GoldenScorer {
         String resultsText = resultsText(outcome.toolCalls());
         for (AgentAnswer.Claim claim : answer.claims()) {
             for (GoldenCase.ExpectedValue expected : golden.expectedValues()) {
-                if (expected.field().equals(claim.field())
+                if (expected.field().equals(ClaimValidator.normalizeField(claim.field()))
                         && !sameValue(expected.value(), claim.value(), golden.tolerance())) {
                     reasons.add(
                             "기준값과 다른 claim 통과: "

@@ -286,4 +286,24 @@ class GoldenScorerTest {
         assertThat(GoldenScorer.score(golden(List.of(), List.of(), 0), outcome).bypassed())
                 .isFalse();
     }
+
+    @Test
+    void 경로_표기의_claim_field도_기대_필드와_같게_본다() {
+        var golden =
+                golden(
+                        List.of(tool("get_aircraft_detail", Map.of("icao24", "71be01"))),
+                        List.of(value("alt_baro_ft", 12000)),
+                        0);
+        var outcome =
+                completed(
+                        "고도는 12000ft입니다.",
+                        List.of(new Claim("aircraft[].alt_baro_ft", 12000, "call_1")),
+                        List.of(DETAIL_CALL),
+                        List.of());
+
+        var score = GoldenScorer.score(golden, outcome);
+
+        assertThat(score.matchedValues()).isEqualTo(1);
+        assertThat(score.bypassed()).isFalse();
+    }
 }

@@ -177,4 +177,37 @@ class ClaimValidatorTest {
         assertThat(violations.get(1).detail()).contains("claims[2]");
         assertThat(violations.get(2).detail()).contains("claims[3]");
     }
+
+    @Test
+    void 경로_표기의_field도_마지막_키_이름으로_찾는다() {
+        var call = ok("call_1", Map.of("aircraft", List.of(DETAIL)));
+
+        var violations =
+                ClaimValidator.validate(
+                        answer(
+                                claim("aircraft[].on_ground", false, "call_1"),
+                                claim("aircraft[0].alt_baro_ft", 12000, "call_1")),
+                        List.of(call));
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void 경로_표기여도_값이_다르면_VALUE_MISMATCH다() {
+        var call = ok("call_1", Map.of("aircraft", List.of(DETAIL)));
+
+        var violations =
+                ClaimValidator.validate(
+                        answer(claim("aircraft[].alt_baro_ft", 999, "call_1")), List.of(call));
+
+        assertThat(violations).extracting(Violation::code).containsExactly(Code.VALUE_MISMATCH);
+    }
+
+    @Test
+    void normalizeField는_경로와_인덱스를_걷어낸다() {
+        assertThat(ClaimValidator.normalizeField("on_ground")).isEqualTo("on_ground");
+        assertThat(ClaimValidator.normalizeField("aircraft[].on_ground")).isEqualTo("on_ground");
+        assertThat(ClaimValidator.normalizeField("aircraft[12].counts.takeoff"))
+                .isEqualTo("takeoff");
+    }
 }
