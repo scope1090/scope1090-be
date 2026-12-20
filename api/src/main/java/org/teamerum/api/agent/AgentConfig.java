@@ -7,9 +7,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.teamerum.api.agent.investigate.EventInvestigator;
 import org.teamerum.api.agent.llm.AnthropicLlmClient;
 import org.teamerum.api.agent.llm.LlmClient;
 import org.teamerum.api.agent.prompt.AgentPrompt;
+import org.teamerum.api.agent.prompt.InvestigatorPrompt;
 import org.teamerum.api.agent.run.AgentLimits;
 import org.teamerum.api.agent.run.AgentMetrics;
 import org.teamerum.api.agent.run.AgentRunner;
@@ -85,6 +87,24 @@ public class AgentConfig {
     AgentRunner agentRunner(LlmClient llm, ToolRegistry tools, AgentLimits limits, Clock clock) {
         return new QueryAgent(
                 llm, tools, AgentPrompt.SYSTEM, limits, clock, new DefaultAnswerChecker());
+    }
+
+    @Bean
+    EventInvestigator eventInvestigator(
+            LlmClient llm,
+            ToolRegistry tools,
+            AgentLimits limits,
+            Clock clock,
+            @Value("${agent.model}") String model) {
+        AgentRunner runner =
+                new QueryAgent(
+                        llm,
+                        tools,
+                        InvestigatorPrompt.SYSTEM,
+                        limits,
+                        clock,
+                        new DefaultAnswerChecker());
+        return new EventInvestigator(runner, model, clock);
     }
 
     @Bean
