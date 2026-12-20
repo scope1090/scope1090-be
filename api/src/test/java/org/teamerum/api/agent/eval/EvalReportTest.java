@@ -60,7 +60,16 @@ class EvalReportTest {
         String markdown = report.toMarkdown(Map.of());
 
         assertThat(markdown).contains("수치 일치율 95% 이상: 미충족");
-        assertThat(markdown).contains("검증기 우회 0건: 충족");
+    }
+
+    @Test
+    void 도구_결과에_없는_claim이_통과하면_우회_미충족으로_적는다() {
+        var report = new EvalReport(List.of(entry("bad", 2)));
+
+        String markdown = report.toMarkdown(Map.of());
+
+        assertThat(markdown).contains("검증기 우회 0건: 미충족").contains("| bad | completed |");
+        assertThat(markdown).contains("우회: 도구 결과 원문에 없는 claim 통과");
     }
 
     @Test
