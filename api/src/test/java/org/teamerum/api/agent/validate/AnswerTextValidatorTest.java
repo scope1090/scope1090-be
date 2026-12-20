@@ -274,4 +274,26 @@ class AnswerTextValidatorTest {
 
         assertThat(check(answer("최근 48시간 동안 2건입니다."), call)).hasSize(1);
     }
+
+    @Test
+    void 성공한_도구_결과가_없으면_숫자_없이_답하라고_안내한다() {
+        var failed =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_detail",
+                        Map.of("icao24", "12345"),
+                        ToolResult.invalidInput("call_1", "icao24 must match [0-9a-f]{6}"));
+
+        var violations = check(answer("icao24는 16진수 6자리여야 합니다."), failed);
+
+        assertThat(violations).isNotEmpty();
+        assertThat(violations.get(0).detail()).contains("숫자 없이 답하세요");
+    }
+
+    @Test
+    void 성공한_도구_결과가_있으면_결과_값을_인용하라고_안내한다() {
+        var violations = check(answer("고도는 13000ft입니다."), ok("call_1", DETAIL));
+
+        assertThat(violations.get(0).detail()).contains("결과에 있는 값을 그대로 인용하세요");
+    }
 }

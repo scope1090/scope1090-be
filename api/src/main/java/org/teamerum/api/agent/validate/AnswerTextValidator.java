@@ -50,13 +50,15 @@ public final class AnswerTextValidator {
                 unknown.putIfAbsent(normalized, token);
             }
         }
+        String advice =
+                okCalls.isEmpty()
+                        ? "성공한 도구 결과가 없으므로 숫자를 쓰지 말고, '입력이 올바르지 않아 조회하지 못했습니다'처럼 숫자 없이 답하세요"
+                        : "결과에 있는 값을 그대로 인용하세요";
         return unknown.values().stream()
                 .map(token ->
                         new Violation(
                                 Violation.Code.NUMBER_NOT_IN_RESULT,
-                                "answer의 숫자 "
-                                        + token
-                                        + "이(가) claims나 도구 결과에 없습니다. 결과에 있는 값을 그대로 인용하세요"))
+                                "answer의 숫자 " + token + "이(가) claims나 도구 결과에 없습니다. " + advice))
                 .toList();
     }
 
