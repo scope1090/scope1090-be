@@ -56,4 +56,9 @@ class AgentPromptTest {
     void 현재_표현의_기준_수치를_답변에_쓰지_말라고_안내한다() {
         assertThat(AgentPrompt.SYSTEM).contains("기준 수치(60)").contains("답변에는 쓰지 않고");
     }
+
+    @Test
+    void 데이터가_없을_때는_claims를_비우고_숫자_없이_설명하라고_안내한다() {
+        assertThat(AgentPrompt.SYSTEM).contains("claims를 비우고").contains("숫자 없이");
+    }
 }
