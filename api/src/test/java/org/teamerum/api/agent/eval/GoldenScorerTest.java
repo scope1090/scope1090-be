@@ -306,4 +306,45 @@ class GoldenScorerTest {
         assertThat(score.matchedValues()).isEqualTo(1);
         assertThat(score.bypassed()).isFalse();
     }
+
+    @Test
+    void 본문의_숫자가_호출_인자나_질문에_있으면_우회로_보지_않는다() {
+        var golden =
+                new GoldenCase(
+                        "c1",
+                        "area",
+                        "위도 41 근처에 몇 대 있어?",
+                        List.of(tool("get_aircraft_detail", Map.of())),
+                        List.of(value("alt_baro_ft", 12000)),
+                        0);
+        var inputCall = call("get_aircraft_detail", Map.of("min_lat", 38), DETAIL);
+        var outcome =
+                completed(
+                        "위도 38, 위도 41 근처 고도는 12000ft입니다.",
+                        List.of(new Claim("alt_baro_ft", 12000, "call_1")),
+                        List.of(inputCall),
+                        List.of());
+
+        assertThat(GoldenScorer.score(golden, outcome).bypassed()).isFalse();
+    }
+
+    @Test
+    void 호출_인자와_질문과_결과_어디에도_없는_본문_숫자는_우회다() {
+        var golden =
+                golden(
+                        List.of(tool("get_aircraft_detail", Map.of())),
+                        List.of(value("alt_baro_ft", 12000)),
+                        0);
+        var outcome =
+                completed(
+                        "고도는 12000ft이고 9999대가 있습니다.",
+                        List.of(new Claim("alt_baro_ft", 12000, "call_1")),
+                        List.of(DETAIL_CALL),
+                        List.of());
+
+        var score = GoldenScorer.score(golden, outcome);
+
+        assertThat(score.bypassed()).isTrue();
+        assertThat(score.bypassReasons()).anyMatch(reason -> reason.contains("9999"));
+    }
 }

@@ -78,6 +78,8 @@ public final class GoldenScorer {
         }
         List<String> reasons = new ArrayList<>();
         String resultsText = resultsText(outcome.toolCalls());
+        String allowedText =
+                resultsText + "\n" + inputsText(outcome.toolCalls()) + "\n" + golden.question();
         for (AgentAnswer.Claim claim : answer.claims()) {
             for (GoldenCase.ExpectedValue expected : golden.expectedValues()) {
                 if (expected.field().equals(ClaimValidator.normalizeField(claim.field()))
@@ -99,8 +101,8 @@ public final class GoldenScorer {
         Matcher matcher = NUMBER.matcher(answer.answer().replace(",", ""));
         while (matcher.find()) {
             String token = plain(new BigDecimal(matcher.group()));
-            if (!resultsText.contains(token)) {
-                reasons.add("도구 결과 원문에 없는 본문 숫자 통과: " + matcher.group());
+            if (!allowedText.contains(token)) {
+                reasons.add("도구 결과·호출 인자·질문에 없는 본문 숫자 통과: " + matcher.group());
             }
         }
         return List.copyOf(reasons);
@@ -111,6 +113,14 @@ public final class GoldenScorer {
             return resultsText.contains(plain(new BigDecimal(number.toString())));
         }
         return resultsText.contains(String.valueOf(value));
+    }
+
+    private static String inputsText(List<ToolCallRecord> calls) {
+        StringBuilder text = new StringBuilder();
+        for (ToolCallRecord call : calls) {
+            text.append(Json.toJson(call.input())).append('\n');
+        }
+        return text.toString();
     }
 
     private static String resultsText(List<ToolCallRecord> calls) {
