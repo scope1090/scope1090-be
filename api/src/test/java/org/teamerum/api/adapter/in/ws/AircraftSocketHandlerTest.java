@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -12,8 +13,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ class AircraftSocketHandlerTest {
 
     private final class Client {
         final WebSocketSession session = mock(WebSocketSession.class);
-        final List<JsonNode> received = new ArrayList<>();
+        final List<JsonNode> received = new CopyOnWriteArrayList<>();
 
         Client() throws Exception {
             when(session.getId()).thenReturn("s" + (++sessions));
@@ -335,9 +336,57 @@ class AircraftSocketHandlerTest {
         clock.now += 5_000;
         handler.flush();
 
-        verify(client.session).close(CloseStatus.SESSION_NOT_RELIABLE);
+        verify(client.session, timeout(5_000)).close(CloseStatus.SESSION_NOT_RELIABLE);
         assertThat(meters.get("api.ws.slow.closed").counter().count()).isEqualTo(1.0);
         release.countDown();
+        sender.join();
+    }
+
+    @Test
+    void 막힌_세션의_close가_오래_걸려도_flush는_다른_세션에_delta를_보낸다() throws Exception {
+        ready();
+        Client stuck = new Client();
+        Client healthy = new Client();
+        stuck.subscribe(KOREA, "");
+        healthy.subscribe(KOREA, "");
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch releaseSend = new CountDownLatch(1);
+        CountDownLatch releaseClose = new CountDownLatch(1);
+        doAnswer(
+                        call -> {
+                            entered.countDown();
+                            releaseSend.await();
+                            return null;
+                        })
+                .when(stuck.session)
+                .sendMessage(any());
+        doAnswer(
+                        call -> {
+                            releaseClose.await();
+                            return null;
+                        })
+                .when(stuck.session)
+                .close(any());
+        index.apply(TestStates.at("71be02", 6_000, 37.6, 126.6, null));
+        Thread sender = Thread.ofVirtual().start(handler::flushNow);
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        clock.now += 5_000;
+        index.apply(TestStates.at("71be03", 7_000, 37.7, 126.7, null));
+        int before = healthy.received.size();
+
+        Thread flusher = Thread.ofVirtual().start(handler::flush);
+        flusher.join(2_000);
+
+        assertThat(flusher.isAlive()).as("close가 flush 스레드를 막지 않는다").isFalse();
+        verify(stuck.session, timeout(5_000)).close(CloseStatus.SESSION_NOT_RELIABLE);
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (healthy.received.size() == before && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(healthy.received.size()).isGreaterThan(before);
+        assertThat(meters.get("api.ws.slow.closed").counter().count()).isEqualTo(1.0);
+        releaseClose.countDown();
+        releaseSend.countDown();
         sender.join();
     }
 
