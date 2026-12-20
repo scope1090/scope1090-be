@@ -5,7 +5,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-public record EvalReport(List<Entry> entries) {
+public record EvalReport(List<Entry> entries, List<String> skipped) {
+
+    public EvalReport(List<Entry> entries) {
+        this(entries, List.of());
+    }
 
     public record Entry(
             GoldenCase golden, CaseScore score, List<String> calledTools, String error) {
@@ -30,6 +34,13 @@ public record EvalReport(List<Entry> entries) {
         StringBuilder out = new StringBuilder("# Agent 골든셋 평가\n\n");
         meta.forEach((key, value) ->
                 out.append("- ").append(key).append(": ").append(value).append('\n'));
+        if (!skipped.isEmpty()) {
+            out.append("- 중단: 연속 실패로 ")
+                    .append(skipped.size())
+                    .append("개 케이스를 실행하지 않았다 ")
+                    .append(skipped)
+                    .append('\n');
+        }
         EvalSummary summary = summary();
         int cases = summary.cases();
         long toolsOk = scores().stream().filter(CaseScore::toolsCorrect).count();

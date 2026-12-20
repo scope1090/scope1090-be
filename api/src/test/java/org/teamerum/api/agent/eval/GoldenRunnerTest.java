@@ -117,4 +117,51 @@ class GoldenRunnerTest {
                 .isInstanceOf(LlmClientException.class);
         assertThat(asked).hasSize(1);
     }
+
+    @Test
+    void 연속_실패가_한도에_닿으면_나머지는_실행하지_않고_건너뜀으로_기록한다() {
+        var asked = new ArrayList<String>();
+        AgentRunner runner =
+                question -> {
+                    asked.add(question);
+                    throw new LlmClientException("한도 초과", 429);
+                };
+        var cases = List.of(golden("a"), golden("b"), golden("c"), golden("d"));
+
+        var report = GoldenRunner.run(cases, runner, 2);
+
+        assertThat(asked).containsExactly("질문 a", "질문 b");
+        assertThat(report.entries()).hasSize(2);
+        assertThat(report.skipped()).containsExactly("c", "d");
+    }
+
+    @Test
+    void 성공하면_연속_실패_횟수를_다시_센다() {
+        AgentRunner runner =
+                question -> {
+                    if (question.endsWith("a") || question.endsWith("c")) {
+                        throw new LlmClientException("일시 오류", 500);
+                    }
+                    return good();
+                };
+        var cases = List.of(golden("a"), golden("b"), golden("c"), golden("d"));
+
+        var report = GoldenRunner.run(cases, runner, 2);
+
+        assertThat(report.entries()).hasSize(4);
+        assertThat(report.skipped()).isEmpty();
+    }
+
+    @Test
+    void 한도를_주지_않으면_끝까지_실행한다() {
+        AgentRunner runner =
+                question -> {
+                    throw new IllegalStateException("깨짐");
+                };
+
+        var report = GoldenRunner.run(List.of(golden("a"), golden("b"), golden("c")), runner);
+
+        assertThat(report.entries()).hasSize(3);
+        assertThat(report.skipped()).isEmpty();
+    }
 }

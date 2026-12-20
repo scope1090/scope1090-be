@@ -26,6 +26,7 @@ import org.teamerum.api.agent.validate.DefaultAnswerChecker;
 class RealAgentEval {
 
     private static final Path GOLDEN = Path.of("../testdata/agent-golden.yaml");
+    private static final int MAX_CONSECUTIVE_FAILURES = 3;
     private static final Path REPORT = Path.of("build/agent-eval/report.md");
 
     @TempDir Path dir;
@@ -54,7 +55,7 @@ class RealAgentEval {
         var all = GoldenCaseLoader.load(GOLDEN);
         var selected = GoldenSelection.select(all, System.getenv("AGENT_EVAL_IDS"));
 
-        var report = GoldenRunner.run(selected, agent);
+        var report = GoldenRunner.run(selected, agent, MAX_CONSECUTIVE_FAILURES);
 
         Map<String, String> meta = new LinkedHashMap<>();
         meta.put("모델", model);

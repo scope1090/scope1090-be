@@ -135,4 +135,21 @@ class EvalReportTest {
         assertThat(markdown).doesNotContain("실패 상세");
         assertThat(markdown).contains("수치 일치율 95% 이상: 충족");
     }
+
+    @Test
+    void 건너뛴_케이스가_있으면_중단_사유와_id를_적는다() {
+        var report = new EvalReport(List.of(entry("ok", 3)), List.of("x", "y"));
+
+        String markdown = report.toMarkdown(Map.of());
+
+        assertThat(markdown).contains("중단: 연속 실패로 2개 케이스를 실행하지 않았다 [x, y]");
+        assertThat(markdown).contains("| 케이스 수 | 1 |");
+    }
+
+    @Test
+    void 건너뛴_케이스가_없으면_중단_문구를_쓰지_않는다() {
+        var report = new EvalReport(List.of(entry("ok", 3)));
+
+        assertThat(report.toMarkdown(Map.of())).doesNotContain("중단");
+    }
 }
