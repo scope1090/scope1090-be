@@ -33,6 +33,7 @@
 | 2.9 | 2026-12-16 | 항공기 조회 REST 1·2의 조회 방식, 응답, 오류 규칙(D27). 9.5.2 반영 |
 | 2.10 | 2026-12-16 | WebSocket 구독의 상한 처리와 오류 규칙(D28). 9.5.3 반영 |
 | 2.11 | 2026-12-19 | 복원할 수 없는 Redis 상태의 처리(D29), WebSocket 허용 출처와 느린 클라이언트 판정(D30), 프론트를 `scope1090-fe`로 변경(D31). 2, 3, 9.5.1, 9.5.2, 9.5.3, 9.5.4, 10, 13장 반영 |
+| 2.12 | 2026-12-19 | 항적 조회의 기본 시각·빈 결과·구간 분리(D32), 검색(D33), 이벤트 조회(D34), 공항 교통 현황(D35), PartitionManager 규칙과 메트릭(D36), api 지표 이름과 종단 지연 기록 범위(D37). 9.4.3, 9.4.4, 9.5.2, 11장 반영 |
 
 ---
 
@@ -684,13 +685,13 @@ return 1
   flight_events). 같은 배치를 두 번 넣어도 행 수가 같아야 한다.
 - INSERT 성공 후에만 오프셋 커밋. 실패 시 재시도(지수 백오프), 계속 실패하면 컨슈머 일시정지 후 알람 메트릭.
 - `PartitionManager`(스케줄러): 매일 앞으로 **7일치** 파티션이 있도록 `REORGANIZE PARTITION pmax`로 추가하고, **30일**이 지난 파티션은 `DROP PARTITION`
-  한다. 실패 시 알람 메트릭(실패해도 `pmax` 때문에 INSERT는 계속 성공).
+  한다. 시작 직후 1회, 이후 매일 00:05 UTC에 실행한다. 이미 있는 파티션은 건너뛰고, 중간에 빈 날이 있어도 마지막 파티션 다음 날부터 이어서 추가한다. 삭제 대상은 `pYYYYMMDD` 형식뿐이다. 실패하면 `sink_partition_errors_total`을 올리고 로그만 남긴다(실패해도 `pmax` 때문에 INSERT는 계속 성공, D36).
 - 컬럼 매핑: `flags`(string[])는 쉼표로 이은 문자열(`VARCHAR(64)`), `on_ground`는 TINYINT(1)(미제공 시 NULL), `event.details`는 JSON.
 - 저장소는 `TrackPointWriter`/`EventWriter` 포트 뒤에 둔다. 저장소 교체 시 어댑터만 바꾸면 되도록 하기 위함이다. P4에서 INSERT 지연, lag, 조회 지연을 측정해 기록한다.
 
 #### 9.4.4 메트릭
 
-`sink_batch_size{sink}`, `sink_write_latency_seconds{sink}`, `sink_write_errors_total{sink}`, `sink_records_total{sink}`, `sink_records_skipped_total{sink,reason}`(reason: `parse_error`, `no_key`, `key_mismatch`).
+`sink_batch_size{sink}`, `sink_write_latency_seconds{sink}`, `sink_write_errors_total{sink}`, `sink_records_total{sink}`, `sink_records_skipped_total{sink,reason}`(reason: `parse_error`, `no_key`, `key_mismatch`), `sink_partition_errors_total`(PartitionManager 실패 횟수, D36).
 
 ### 9.5 api
 
@@ -771,12 +772,14 @@ return 1
 
 **3) `GET /api/v1/aircraft/{icao24}/track`** 항적
 
-- 쿼리: `from_ms`(기본 now-6h), `to_ms`(기본 now), `max_points`(기본 2000, 최대 10000), `simplify`(기본 true)
+- 쿼리: `from_ms`(기본 `to_ms`의 6시간 전), `to_ms`(기본 `stream_now_ms`), `max_points`(기본 2000, 2~10000), `simplify`(기본 true). `to_ms`를 생략했는데 상태 복원 전이면 503 `NOT_READY`다(D32).
+- 기록이 없는 항공기도 200이고 `original_count`는 0, `segments`는 빈 배열이다. `simplified`는 점이 `max_points`를 넘어 실제로 줄였을 때만 `true`이고, `simplify=false`이면 전부 돌려준다.
+- `from_ms > to_ms`, 음수 시각, 정수가 아닌 값, 범위를 벗어난 `max_points`, `true`/`false`가 아닌 `simplify`, 형식이 틀린 `icao24`는 400 `INVALID_PARAMETER`, MySQL 조회 실패는 503 `UPSTREAM_UNAVAILABLE`이다.
 - **조회 범위 상한 24시간**(D14): `to_ms - from_ms > api.track.max-range-hours(24)h` 이면
   400 `INVALID_PARAMETER`(`details.param="from_ms"`).
 - 구현: MySQL `track_points`에서 `late` 포함 전부 조회(`WHERE icao24=? AND ts_event_ms BETWEEN ? AND ? ORDER BY ts_event_ms`, PK
   범위 스캔) → `simplify=true`면 Douglas-Peucker로 `max_points` 이하로 축소(허용 오차는 점 수에 맞춰 이분 탐색). 날짜변경선을 넘는 구간은 선분을 끊어 `segments`로
-  분리한다.
+  분리한다. 시간 공백 기준으로는 나누지 않는다(D32).
 
 ```json
 {
@@ -803,17 +806,22 @@ return 1
 **4) `GET /api/v1/aircraft/search?q=`** 현재 추적 중인 항공기 검색 (경로가 `/aircraft/{icao24}`와 겹치므로 리터럴 경로 `search`가 우선 매칭되는지 컨트롤러
 테스트로 확인한다)
 
-- `q`는 2~8자. 콜사인 접두 일치, icao24 접두 일치. 최대 20건. 메모리 인덱스를 선형 스캔(≤2만 건 가정).
+- `q`는 2~8자. 콜사인 접두 일치, icao24 접두 일치(대소문자 무시, 공백은 자르지 않음). 최대 20건이고 20건을 넘으면 icao24 사전순 앞 20건이다. 메모리 인덱스를 선형 스캔(≤2만 건 가정).
+- 응답: `{"stream_now_ms", "count", "aircraft": [AircraftView...]}`. `q`가 없거나 길이가 맞지 않으면 400 `INVALID_PARAMETER`(`details.param="q"`), 상태 복원 전이면 503 `NOT_READY`(D33).
 
 **5) `GET /api/v1/events`**
 
-- 쿼리: `type`, `icao24`, `airport`, `from_ms`, `to_ms`, `limit`(기본 100, 최대 1000). 최신순. `flight_events` 조회(MySQL).
+- 쿼리: `type`, `icao24`, `airport`, `from_ms`, `to_ms`, `limit`(기본 100, 1~1000). 모두 선택이고 AND로 합친다. `from_ms`, `to_ms`는 양끝 포함이며 주지 않으면 기간 제한 없이 최신 `limit`건이다. `ts_event_ms` 최신순(같으면 `event_id` 역순). `flight_events` 조회(MySQL).
+- 응답: `{"stream_now_ms", "count", "events": [...]}`. 이벤트 필드는 `event_id`, `type`, `icao24`, `callsign`, `ts_event_ms`, `lat`, `lon`, `airport_icao`, `details`이고 값이 없는 필드는 뺀다. 이벤트가 없으면 200과 빈 `events`다.
+- `type`(`EventType` 값), `icao24`(`^[0-9a-f]{6}$`), `airport`(`^[A-Z]{4}$`), 시각, `limit`이 잘못되면 400 `INVALID_PARAMETER`, 상태 복원 전이면 503 `NOT_READY`, MySQL 조회 실패는 503 `UPSTREAM_UNAVAILABLE`(D34).
 
 **6) `GET /api/v1/airports/{icao}/traffic`**
 
-- 쿼리: `window_min`(기본 60, 최대 1440)
+- 쿼리: `window_min`(기본 60, 1~1440). 경로의 `icao`는 `^[A-Z]{4}$`
 - 응답: 구역 내 현재 항공기(메모리 인덱스, 반경 `geofence.enter-km`), 최근 `TAKEOFF`/`LANDING` 이벤트 목록(해당 공항 `airport_icao`), 집계 건수. 공항
   좌표는 `AirportIndex`.
+- 응답: `{"stream_now_ms", "airport": {"icao","name","lat","lon"}, "window_min", "counts": {"aircraft","takeoff","landing"}, "aircraft": [AircraftView...], "events": [...]}`. `aircraft`는 고도를 보지 않고 공항에서 가까운 순(같으면 `icao24` 순)이다. `events`는 `stream_now_ms - window_min` 이후의 `TAKEOFF`, `LANDING`을 종류마다 최대 1000건 조회해 최신순으로 합치므로, 창 안에 1000건을 넘으면 `counts`가 잘린다.
+- 잘못된 `icao`·`window_min`은 400 `INVALID_PARAMETER`, 없는 공항은 404 `NOT_FOUND`, 상태 복원 전은 503 `NOT_READY`다. 공항 CSV(`static.airports-csv`)를 읽을 수 없으면 기동은 하고 이 API만 503 `UPSTREAM_UNAVAILABLE`이다(D35).
 
 **7) `GET /api/v1/status`** 파이프라인 상태: `ready`(인덱스 준비 여부), `stream_now_ms`, `count`(추적 항공기 수), `last_state_elapsed_ms`(마지막 상태 수신 후 경과, 벽시계). 준비 전에도 200이며, 값이 없는 필드는 생략한다(D26).
 
@@ -955,7 +963,8 @@ api:
 - 각 앱: `/actuator/health`, `/actuator/prometheus`. Prometheus가 15초 간격으로 수집.
 - Grafana 대시보드(`infra/grafana/dashboards`) 필수 패널: 토픽별 처리량(msg/s), **컨슈머 그룹별 lag**(kafka-exporter), DLQ 비율(`reason`별), 종단
   지연 p50/p95/p99, MySQL 배치 크기/쓰기 지연, WebSocket 세션 수, 추적 항공기 수.
-- 종단 지연 계산: api가 delta를 송신할 때 `now(벽시계) - emit_wall_ms` 를 히스토그램에 기록한다. 이를 위해 api는 state 레코드 헤더의 `emit_wall_ms`를 보관한다. `emit_wall_ms` 헤더가 없는 레코드(tombstone)는 측정에서 제외한다.
+- 종단 지연 계산: api가 delta를 송신할 때 `now(벽시계) - emit_wall_ms` 를 히스토그램에 기록한다. 이를 위해 api는 state 레코드 헤더의 `emit_wall_ms`를 보관한다. `emit_wall_ms` 헤더가 없거나 숫자가 아닌 레코드(tombstone 포함)는 측정에서 제외하고 음수는 0으로 기록한다. delta의 upsert만 기록하고 snapshot은 제외한다.
+- api 지표 이름: `api_ws_sessions`(WebSocket 세션 수), `api_aircraft_tracked`(추적 항공기 수), `api_e2e_latency_seconds`(종단 지연 히스토그램)(D37).
 
 ---
 
