@@ -11,8 +11,7 @@ import org.teamerum.api.port.AnalysisStoreUnavailableException;
 import org.teamerum.api.port.EventAnalysisWriter;
 
 @Component
-public class
-MysqlEventAnalysisWriter implements EventAnalysisWriter {
+public class MysqlEventAnalysisWriter implements EventAnalysisWriter {
 
     private static final int FOREIGN_KEY_VIOLATION = 1452;
 
