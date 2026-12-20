@@ -25,7 +25,7 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform {
-        excludeTags 'agent-eval'
+        excludeTags 'agent-eval', 'investigation-eval'
     }
 }
 
@@ -36,6 +36,20 @@ tasks.register('agentEval', Test) {
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform {
         includeTags 'agent-eval'
+    }
+    outputs.upToDateWhen { false }
+    testLogging {
+        showStandardStreams = true
+    }
+}
+
+tasks.register('investigationEval', Test) {
+    description = '실제 LLM으로 이상 조사 골든셋을 평가한다 (ANTHROPIC_API_KEY 필요, 호출 비용 발생)'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'investigation-eval'
     }
     outputs.upToDateWhen { false }
     testLogging {
