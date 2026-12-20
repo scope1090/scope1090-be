@@ -214,4 +214,64 @@ class AnswerTextValidatorTest {
         assertThat(violations).hasSize(1);
         assertThat(violations.get(0).detail()).contains("9");
     }
+
+    @Test
+    void 실패한_호출의_인자_숫자도_되풀이할_수_있다() {
+        var failed =
+                new ToolCallRecord(
+                        "call_1",
+                        "search_aircraft",
+                        Map.of("q", "12345"),
+                        ToolResult.noData("call_1", "no matching aircraft"));
+
+        assertThat(check(answer("12345로 시작하는 항공기를 찾지 못했습니다."), failed)).isEmpty();
+    }
+
+    @Test
+    void 조회_시간_범위는_시간_분_일_단위로_되풀이할_수_있다() {
+        long hour = 3_600_000L;
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_events",
+                        Map.of(
+                                "from_ms",
+                                1_000_000_000_000L,
+                                "to_ms",
+                                1_000_000_000_000L + 24 * hour),
+                        ToolResult.ok("call_1", Map.of("count", 2)));
+
+        assertThat(check(answer("최근 24시간 동안 2건입니다."), call)).isEmpty();
+        assertThat(check(answer("최근 1440분 동안 2건입니다."), call)).isEmpty();
+        assertThat(check(answer("최근 1일 동안 2건입니다."), call)).isEmpty();
+    }
+
+    @Test
+    void window_min은_시간_단위로도_되풀이할_수_있다() {
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_airport_traffic",
+                        Map.of("icao", "RKSI", "window_min", 120),
+                        ToolResult.ok("call_1", Map.of("count", 2)));
+
+        assertThat(check(answer("최근 2시간 동안 2건입니다."), call)).isEmpty();
+    }
+
+    @Test
+    void 조회_범위와_맞지_않는_시간_숫자는_여전히_위반이다() {
+        long hour = 3_600_000L;
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_events",
+                        Map.of(
+                                "from_ms",
+                                1_000_000_000_000L,
+                                "to_ms",
+                                1_000_000_000_000L + 24 * hour),
+                        ToolResult.ok("call_1", Map.of("count", 2)));
+
+        assertThat(check(answer("최근 48시간 동안 2건입니다."), call)).hasSize(1);
+    }
 }

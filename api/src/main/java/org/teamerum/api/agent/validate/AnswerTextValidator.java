@@ -26,16 +26,20 @@ public final class AnswerTextValidator {
         List<ToolCallRecord> okCalls =
                 calls.stream().filter(call -> call.result().status() == ToolStatus.OK).toList();
         List<Violation> violations = new ArrayList<>();
-        violations.addAll(numbers(answer, okCalls));
+        violations.addAll(numbers(answer, okCalls, calls));
         violations.addAll(freshness(answer, okCalls));
         return List.copyOf(violations);
     }
 
-    private static List<Violation> numbers(AgentAnswer answer, List<ToolCallRecord> okCalls) {
+    private static List<Violation> numbers(
+            AgentAnswer answer, List<ToolCallRecord> okCalls, List<ToolCallRecord> allCalls) {
         Set<String> allowed = new HashSet<>();
         for (ToolCallRecord call : okCalls) {
             addTree(allowed, ResultData.of(call), null);
+        }
+        for (ToolCallRecord call : allCalls) {
             addTree(allowed, call.input(), null);
+            addWindowUnits(allowed, call.input());
         }
         Map<String, String> unknown = new LinkedHashMap<>();
         Matcher matcher = NUMBER.matcher(answer.answer());
@@ -116,6 +120,26 @@ public final class AnswerTextValidator {
             if ("age_sec".equals(key) && node instanceof Number n) {
                 addAgeUnits(allowed, new BigDecimal(n.toString()));
             }
+        }
+    }
+
+    private static void addWindowUnits(Set<String> allowed, Map<String, Object> input) {
+        if (input.get("from_ms") instanceof Number from
+                && input.get("to_ms") instanceof Number to) {
+            BigDecimal span =
+                    new BigDecimal(to.toString()).subtract(new BigDecimal(from.toString()));
+            addRatios(allowed, span, 60_000, 3_600_000, 86_400_000);
+        }
+        if (input.get("window_min") instanceof Number minutes) {
+            addRatios(allowed, new BigDecimal(minutes.toString()), 60, 1_440);
+        }
+    }
+
+    private static void addRatios(Set<String> allowed, BigDecimal value, int... divisors) {
+        for (int divisor : divisors) {
+            BigDecimal ratio = value.divide(BigDecimal.valueOf(divisor), 6, RoundingMode.HALF_UP);
+            allowed.add(normalize(ratio.setScale(0, RoundingMode.DOWN).toPlainString()));
+            allowed.add(normalize(ratio.setScale(0, RoundingMode.HALF_UP).toPlainString()));
         }
     }
 
