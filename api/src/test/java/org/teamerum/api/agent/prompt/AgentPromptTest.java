@@ -43,4 +43,12 @@ class AgentPromptTest {
                 .contains("get_airport_traffic")
                 .contains("24시간");
     }
+
+    @Test
+    void claims_field는_키_이름만_쓰고_개수를_제한하라고_안내한다() {
+        assertThat(AgentPrompt.SYSTEM)
+                .contains("키 이름만")
+                .contains("aircraft[].on_ground")
+                .contains("최대 5개");
+    }
 }
