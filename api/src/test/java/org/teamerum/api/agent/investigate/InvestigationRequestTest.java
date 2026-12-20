@@ -57,6 +57,13 @@ class InvestigationRequestTest {
     }
 
     @Test
+    void 콜사인의_앞뒤_공백은_제거한다() {
+        String text = InvestigationRequest.text(event("SIGNAL_LOST", "71be01", " KAL123  "));
+
+        assertThat(text).contains("callsign: KAL123\n");
+    }
+
+    @Test
     void 좌표와_상세는_요청에_넣지_않는다() {
         String text = InvestigationRequest.text(event("RAPID_DESCENT", "71be01", "KAL123"));
 

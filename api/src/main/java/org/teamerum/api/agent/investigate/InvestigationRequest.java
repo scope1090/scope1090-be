@@ -25,7 +25,8 @@ public final class InvestigationRequest {
         text.append("type: ").append(event.type()).append('\n');
         text.append("icao24: ").append(event.icao24()).append('\n');
         String callsign = ExternalText.callsign(event.callsign());
-        if (callsign != null && !callsign.isBlank()) {
+        callsign = callsign == null ? null : callsign.strip();
+        if (callsign != null && !callsign.isEmpty()) {
             text.append("callsign: ").append(callsign).append('\n');
         }
         text.append("event_ts_ms: ").append(event.tsEventMs()).append('\n');
