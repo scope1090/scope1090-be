@@ -187,4 +187,31 @@ class AnswerTextValidatorTest {
                 .extracting(Violation::code)
                 .containsExactly(Code.NUMBER_NOT_IN_RESULT);
     }
+
+    @Test
+    void 도구_호출_인자의_숫자를_되풀이하는_것은_허용한다() {
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_in_area",
+                        Map.of("min_lat", 37, "max_lat", 38),
+                        ToolResult.ok("call_1", Map.of("count", 3)));
+
+        assertThat(check(answer("위도 37~38 범위에 3대가 있습니다."), call)).isEmpty();
+    }
+
+    @Test
+    void 인자에도_결과에도_없는_숫자는_여전히_위반이다() {
+        var call =
+                new ToolCallRecord(
+                        "call_1",
+                        "get_aircraft_in_area",
+                        Map.of("min_lat", 37),
+                        ToolResult.ok("call_1", Map.of("count", 3)));
+
+        var violations = check(answer("위도 37 범위에 9대가 있습니다."), call);
+
+        assertThat(violations).hasSize(1);
+        assertThat(violations.get(0).detail()).contains("9");
+    }
 }

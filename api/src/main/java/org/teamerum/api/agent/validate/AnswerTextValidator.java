@@ -35,6 +35,7 @@ public final class AnswerTextValidator {
         Set<String> allowed = new HashSet<>();
         for (ToolCallRecord call : okCalls) {
             addTree(allowed, ResultData.of(call), null);
+            addTree(allowed, call.input(), null);
         }
         Map<String, String> unknown = new LinkedHashMap<>();
         Matcher matcher = NUMBER.matcher(answer.answer());
