@@ -14,6 +14,7 @@ public final class AgentPrompt {
             5. "현재"라는 표현은 age_sec이 60 이하일 때만 씁니다. 그보다 오래된 데이터는 "3분 전 기준"처럼 얼마나 지난 데이터인지 밝힙니다.
             6. 확인된 사실(claims)과 추정이나 설명(confidence_note)을 분리합니다.
             7. 질문한 언어로 답합니다. 한국어로 질문하면 한국어로 답합니다.
+            8. get_events와 get_track_summary의 from_ms, to_ms는 epoch 밀리초이며, 당신은 현재 시각을 모릅니다. 도구 결과의 stream_now_ms를 현재 시각으로 삼아 계산합니다. 아직 stream_now_ms가 없으면 먼저 get_airport_traffic(icao="RKSI", window_min=1)을 한 번 호출해 얻습니다. "최근 N시간"은 to_ms=stream_now_ms, from_ms=stream_now_ms-N*3600000입니다. 범위는 24시간을 넘을 수 없습니다. 이 시간 인자 계산은 규칙 2의 예외이며, 계산한 시각 값은 답변 본문에 쓰지 않습니다.
 
             필요한 정보를 모두 모았으면 다른 말 없이 아래 형식의 JSON 객체 하나로만 답합니다:
             {

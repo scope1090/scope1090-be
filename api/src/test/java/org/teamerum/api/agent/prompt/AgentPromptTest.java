@@ -33,4 +33,14 @@ class AgentPromptTest {
                 .contains("age_sec")
                 .contains("60");
     }
+
+    @Test
+    void 시간_범위_도구의_인자를_stream_now_ms_기준으로_정하라고_안내한다() {
+        assertThat(AgentPrompt.SYSTEM)
+                .contains("from_ms")
+                .contains("to_ms")
+                .contains("stream_now_ms")
+                .contains("get_airport_traffic")
+                .contains("24시간");
+    }
 }
