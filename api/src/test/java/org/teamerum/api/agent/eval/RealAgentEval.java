@@ -33,12 +33,15 @@ class RealAgentEval {
     @Test
     void 골든셋을_실제_모델로_평가하고_보고서를_쓴다() throws IOException {
         String model = System.getenv().getOrDefault("AGENT_EVAL_MODEL", "claude-sonnet-5-5");
+        String baseUrl =
+                System.getenv()
+                        .getOrDefault("AGENT_EVAL_BASE_URL", AnthropicLlmClient.DEFAULT_BASE_URL);
         AgentLimits limits = AgentLimits.defaults();
         var fixture = EvalFixture.create(dir);
         var agent =
                 new QueryAgent(
                         new AnthropicLlmClient(
-                                AnthropicLlmClient.DEFAULT_BASE_URL,
+                                baseUrl,
                                 System.getenv("ANTHROPIC_API_KEY"),
                                 model,
                                 Duration.ofMillis(limits.timeoutMs())),
@@ -48,12 +51,16 @@ class RealAgentEval {
                         Clock.systemUTC(),
                         new DefaultAnswerChecker());
 
-        var report = GoldenRunner.run(GoldenCaseLoader.load(GOLDEN), agent);
+        var all = GoldenCaseLoader.load(GOLDEN);
+        var selected = GoldenSelection.select(all, System.getenv("AGENT_EVAL_IDS"));
+
+        var report = GoldenRunner.run(selected, agent);
 
         Map<String, String> meta = new LinkedHashMap<>();
         meta.put("모델", model);
         meta.put("측정 시각(UTC)", Instant.now().toString());
         meta.put("한도", limits.toString());
+        meta.put("실행 케이스", selected.size() + " / " + all.size());
         String markdown = report.toMarkdown(meta);
         Files.createDirectories(REPORT.getParent());
         Files.writeString(REPORT, markdown, StandardCharsets.UTF_8);
