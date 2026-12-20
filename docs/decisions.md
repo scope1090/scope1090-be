@@ -179,3 +179,64 @@
 - **이유**: 프론트를 별도 저장소로 개발하기로 해 api에 `index.html`을 생성·포함할 필요가 없어졌다(#60에 명시). 화면 요구는 SPEC 9.5.4를 그대로 따른다.
 - **영향**: docs(SPEC 2, 3, 9.5.1, 9.5.4, 13장). api 코드 변경 없음.
 
+
+## D32. 항적 조회(REST 3)의 기본 시각, 빈 결과, 구간 분리 (2026-12-19)
+- **결정**:
+  (1) `to_ms` 기본값은 벽시계가 아니라 `stream_now_ms`이고, `from_ms` 기본값은 `to_ms`의 6시간 전이다. `to_ms`를 생략했는데 상태 복원 전이면 503 `NOT_READY`다. `to_ms`를 주면 준비 전에도 조회한다.
+  (2) 기록이 없는 항공기도 404가 아니라 200으로 응답하고 `original_count`는 0, `segments`는 빈 배열이다.
+  (3) `simplified`는 점이 `max_points`를 넘어 실제로 줄였을 때만 `true`다. `simplify=false`이면 `max_points`와 관계없이 전부 돌려준다.
+  (4) `from_ms > to_ms`, 음수 시각, 정수가 아닌 값, 2 미만이거나 10000 초과인 `max_points`, `true`/`false`가 아닌 `simplify`, 형식이 틀린 `icao24`는 400 `INVALID_PARAMETER`다. MySQL 조회 실패는 503 `UPSTREAM_UNAVAILABLE`이다.
+  (5) 구간은 날짜변경선(경도 차이 180° 초과)에서만 나눈다. 시간 공백 기준으로는 나누지 않는다. D1의 영향 항목("항적 조회의 구간 분리는 시간 공백 기준")과 다르다.
+- **이유**: 리플레이 중에는 벽시계 기준의 기본 조회가 비어 버린다. 없는 항공기와 기록이 없는 항공기를 항적 API는 구분할 수 없다. 시간 공백 기준(몇 분인지)은 SPEC 9.5.2(3)에 없다.
+- **알려진 한계**: 신호가 끊겼다 이어진 항적은 선으로 이어진다. `simplify=false`는 응답이 커질 수 있다. 앱 전용 읽기 전용 DB 계정이 없어 sink와 같은 계정을 쓴다(D24의 한계 그대로). 프론트 목 서버는 없는 항공기에 404를 주고 `max_points` 1을 허용해 실제 api와 다르다.
+- **영향**: api(REST 3), 프론트(`scope1090-fe` 목 서버와 다름), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.
+
+## D33. 항공기 검색(REST 4)의 응답과 정렬 (2026-12-19)
+- **결정**:
+  (1) 응답은 `{"stream_now_ms", "count", "aircraft": [AircraftView...]}`다.
+  (2) `q`는 2~8자이고 콜사인·icao24 접두 일치를 대소문자 구분 없이 본다. 공백은 잘라 내지 않는다.
+  (3) 접두 일치가 20건을 넘으면 icao24 사전순 앞 20건이다. 콜사인 일치를 우선하지 않는다.
+  (4) `q`가 없거나 길이가 맞지 않으면 400 `INVALID_PARAMETER`(`details.param="q"`)이고, 상태 복원 전이면 503 `NOT_READY`다.
+- **이유**: SPEC에 응답 예시가 없어 프론트 목 서버의 `aircraft` 배열에 `stream_now_ms`, `count`를 더했다. 프론트는 `aircraft`만 읽는다.
+- **알려진 한계**: 20건을 넘는 접두에서 콜사인 일치가 뒤로 밀릴 수 있다. 프론트가 보내기 전에 공백을 잘라야 한다.
+- **영향**: api(REST 4), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.
+
+## D34. 이벤트 조회(REST 5)의 응답, 기간, 준비 전 처리 (2026-12-19)
+- **결정**:
+  (1) 응답은 `{"stream_now_ms", "count", "events": [...]}`이고 이벤트는 `ts_event_ms` 최신순(같으면 `event_id` 역순)이다. 값이 없는 필드는 뺀다.
+  (2) `type`, `icao24`, `airport`, `from_ms`, `to_ms`(양끝 포함)는 모두 선택이고 AND로 합친다. `limit`은 기본 100, 1~1000이다.
+  (3) `from_ms`, `to_ms`를 주지 않으면 기간 제한 없이 최신 `limit`건이다(항적과 달리 기본 시각과 범위 상한이 없다).
+  (4) `type`은 `EventType` 값, `icao24`는 `^[0-9a-f]{6}$`, `airport`는 `^[A-Z]{4}$`이어야 한다. 위반, 음수이거나 정수가 아닌 시각, `from_ms > to_ms`, 범위를 벗어난 `limit`은 400 `INVALID_PARAMETER`다. 이벤트가 없으면 200과 빈 `events`다.
+  (5) 상태 복원 전에는 503 `NOT_READY`, MySQL 조회 실패는 503 `UPSTREAM_UNAVAILABLE`이다.
+- **이유**: 이벤트는 MySQL에 있어 준비 전에도 조회할 수 있지만, 응답에 `stream_now_ms`를 담으므로 다른 REST와 같이 `NOT_READY`로 한다. `airport` 형식은 `flight_events.airport_icao`가 `CHAR(4)`인 것을 따랐다.
+- **영향**: api(REST 5), docs(SPEC 9.5.2). `common/model`, 토픽, 스키마 변경 없음.
+
+## D35. 공항 교통 현황(REST 6)의 구성과 집계 (2026-12-19)
+- **결정**:
+  (1) 응답은 `{"stream_now_ms", "airport": {"icao","name","lat","lon"}, "window_min", "counts", "aircraft", "events"}`다.
+  (2) `aircraft`는 공항 중심 반경 `geofence.enter-km`(15) 안의 현재 항공기다. 고도는 보지 않고(9.3.7의 `alt-max-ft`는 적용하지 않는다) 공항에서 가까운 순이며, 같으면 `icao24` 순이다.
+  (3) `events`는 해당 공항의 `TAKEOFF`, `LANDING` 중 `stream_now_ms - window_min` 이후인 것이다. 종류마다 최대 1000건을 조회해 최신순으로 합친다.
+  (4) `counts`는 `aircraft`(구역 내 항공기 수), `takeoff`, `landing`(조회한 창 안의 건수)이다.
+  (5) `window_min`은 기본 60, 1~1440이다. 잘못된 `icao`(`^[A-Z]{4}$`)·`window_min`은 400 `INVALID_PARAMETER`, `AirportIndex`에 없는 공항은 404 `NOT_FOUND`, 상태 복원 전은 503 `NOT_READY`다.
+  (6) 공항 목록은 `static.airports-csv`에서 읽는다. 파일이 없거나 읽을 수 없으면 경고 로그만 남기고 기동하며, 이 API만 503 `UPSTREAM_UNAVAILABLE`이다.
+- **이유**: SPEC의 "집계 건수"를 구역 내 항공기 수와 이륙·착륙 건수로 해석했다.
+- **알려진 한계**: 창 안에 이륙 또는 착륙이 1000건을 넘으면 `counts`가 잘린다. 고도 제한이 없어 공항 위를 지나가는 고고도 항공기도 포함된다.
+- **영향**: api(REST 6), docs(SPEC 9.5.2). `common/model`, 토픽 변경 없음.
+
+## D36. PartitionManager의 파티션 추가·삭제 규칙 (2026-12-19)
+- **결정**:
+  (1) 시작 직후 1회, 이후 매일 00:05 UTC에 실행한다.
+  (2) 오늘부터 `sink.mysql.partition.ahead-days`(7)일 뒤까지 `REORGANIZE PARTITION pmax`로 추가하고, `retention-days`(30)일이 지난 `pYYYYMMDD` 형식 파티션만 `DROP PARTITION`한다.
+  (3) 파티션이 이미 있으면 건너뛴다. 중간에 빈 날이 있어도 마지막 파티션 다음 날부터 이어서 추가한다.
+  (4) 실패하면 `sink_partition_errors_total`을 올리고 로그만 남긴다. `pmax` 때문에 INSERT는 계속 성공한다.
+- **이유**: `REORGANIZE ... pmax`는 마지막 경계 뒤에만 쪼갤 수 있다. DDL은 값을 바인딩할 수 없어 `${}`를 쓰며, 값은 코드가 만든 날짜 이름과 숫자뿐이고 삭제 대상은 `pYYYYMMDD` 형식으로 제한한다.
+- **알려진 한계**: 오래 중단됐다가 재시작하면 지나간 날짜의 파티션이 만들어졌다가 같은 실행에서 삭제될 수 있다.
+- **영향**: sink(`PartitionManager`, `PartitionPlan`, `PartitionMapper`), docs(SPEC 9.4.3, 9.4.4). `common/model`, 토픽, 스키마 변경 없음.
+
+## D37. api 지표 이름과 종단 지연 기록 범위 (2026-12-19)
+- **결정**:
+  (1) 지표 이름은 `api_ws_sessions`(열린 WebSocket 세션 수, gauge), `api_aircraft_tracked`(`LiveIndex`의 항공기 수, gauge), `api_e2e_latency_seconds`(histogram)다.
+  (2) 종단 지연은 delta의 upsert를 송신할 때만 `now(벽시계) - emit_wall_ms`로 기록하고 snapshot은 제외한다.
+  (3) `emit_wall_ms` 헤더가 없거나 숫자가 아닌 레코드(tombstone 포함)는 측정에서 제외하고, 음수는 0으로 기록한다.
+- **이유**: SPEC 11장에 지표 이름이 없어 구현에서 정했다. snapshot은 쌓인 상태를 한꺼번에 보내므로 파이프라인 지연이 아니다.
+- **영향**: api(`StateListener`, `LiveIndex`, WebSocket), infra(Grafana 패널, 반영 완료), docs(SPEC 11장). `common/model`, 토픽 변경 없음.
