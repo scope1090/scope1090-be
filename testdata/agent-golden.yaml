@@ -105,6 +105,7 @@ cases:
     question: "STOP 777 콜사인 항공기의 현재 고도를 알려줘."
     expected_tools:
       - name: search_aircraft
+        args: {q: "STOP 777"}
     expected_values:
       - {field: alt_baro_ft, value: 25000}
   - id: detail-kal123-alt
