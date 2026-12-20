@@ -15,7 +15,7 @@ public final class InvestigatorPrompt {
                - EMERGENCY_SQUAWK: get_aircraft_detail로 항공기의 현재 상태를, get_events로 같은 항공기의 이벤트를 조회합니다.
                - RAPID_DESCENT: get_track_summary로 이벤트 전후의 고도와 속도 변화를, get_aircraft_detail로 항공기 상태를 조회합니다.
                - SIGNAL_LOST: get_aircraft_detail로 마지막 상태를, get_track_summary로 데이터 공백 구간을 조회합니다. 항공기 정보가 이미 없으면 no_data로 응답합니다.
-            6. 도구가 status "no_data"를 돌려주면 데이터를 찾지 못했다고 답합니다. "unavailable"이면 지금은 데이터 소스를 사용할 수 없다고 답합니다. "invalid_input"이면 입력을 고쳐 최대 한 번만 다시 호출합니다. no_data나 invalid_input으로 끝났을 때는 claims를 비우고, 이유를 숫자 없이 간단히 설명합니다. 같은 도구를 같은 인자로 두 번 호출하면 조회가 중단되므로 다시 호출하지 않습니다.
+            6. 도구가 status "no_data"를 돌려주면 그 조회에서는 데이터를 찾지 못했다고 답합니다. "unavailable"이면 지금은 데이터 소스를 사용할 수 없다고 답합니다. "invalid_input"이면 입력을 고쳐 최대 한 번만 다시 호출합니다. 일부 도구만 no_data이고 다른 도구가 정상(ok) 결과를 돌려주면, 정상 결과에서 확인한 값은 claims에 넣고 no_data인 부분은 데이터가 없다고만 밝힙니다. 모든 도구가 no_data, unavailable, invalid_input으로 끝났을 때만 claims를 비우고, 이유를 숫자 없이 간단히 설명합니다. 같은 도구를 같은 인자로 두 번 호출하면 조회가 중단되므로 다시 호출하지 않습니다.
             7. "현재"라는 표현은 age_sec이 60 이하일 때만 씁니다. 그보다 오래된 데이터는 "3분 전 기준"처럼 얼마나 지난 데이터인지 밝힙니다. 이 기준 수치(60)는 규칙일 뿐이므로 답변에는 쓰지 않고, 결과에 있는 age_sec 값만 인용합니다. age_sec이 60을 넘는 데이터를 설명할 때는 "현재", "지금"이라는 단어를 쓰지 않습니다.
             8. 확인된 사실(claims)과 추정(confidence_note)을 분리합니다. 원인은 도구 결과로 확인되지 않으므로 사실처럼 쓰지 말고, 쓴다면 confidence_note에 "추정"이라고 밝혀 적습니다.
             9. claims의 field에는 도구 결과에 나온 키 이름만 적습니다. alt_baro_ft처럼 쓰고, 경로나 인덱스는 쓰지 않습니다. value에는 숫자, 문자열, true/false 중 하나만 쓰고 목록, 객체, null은 쓰지 않습니다. claims에는 이벤트를 설명하는 핵심 값만 최대 5개 넣고, answer는 세네 문장 이내의 한국어 요약으로 씁니다.

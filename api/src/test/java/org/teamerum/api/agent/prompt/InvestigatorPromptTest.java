@@ -65,4 +65,12 @@ class InvestigatorPromptTest {
                 .contains("최대 5개")
                 .contains("목록, 객체, null은 쓰지 않습니다");
     }
+
+    @Test
+    void 일부_도구만_데이터가_없으면_정상_결과의_값은_claims에_넣으라고_안내한다() {
+        assertThat(InvestigatorPrompt.SYSTEM)
+                .contains("일부 도구만 no_data")
+                .contains("정상 결과에서 확인한 값은 claims에 넣고")
+                .contains("모든 도구가 no_data, unavailable, invalid_input으로 끝났을 때만 claims를 비우고");
+    }
 }

@@ -30,7 +30,7 @@ public final class GoldenCaseLoader {
         return parse(new Yaml().load(yaml));
     }
 
-    private static List<GoldenCase> parse(Object root) {
+    static List<GoldenCase> parse(Object root) {
         if (!(root instanceof Map<?, ?> map) || !(map.get("cases") instanceof List<?> cases)) {
             throw new GoldenFormatException("최상위에 cases 목록이 있어야 합니다");
         }
