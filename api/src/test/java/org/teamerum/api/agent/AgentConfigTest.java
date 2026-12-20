@@ -8,6 +8,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.teamerum.api.agent.investigate.EventInvestigator;
 import org.teamerum.api.agent.llm.AnthropicLlmClient;
 import org.teamerum.api.agent.llm.LlmClient;
 import org.teamerum.api.agent.run.AgentRunner;
@@ -38,6 +39,7 @@ class AgentConfigTest {
     void 설정이_없으면_Agent_빈을_만들지_않는다() {
         runner.run(context -> {
             assertThat(context).doesNotHaveBean(AgentService.class);
+            assertThat(context).doesNotHaveBean(EventInvestigator.class);
             assertThat(context).doesNotHaveBean(ToolRegistry.class);
             assertThat(context).doesNotHaveBean(LlmClient.class);
         });
@@ -46,7 +48,10 @@ class AgentConfigTest {
     @Test
     void enabled가_false면_Agent_빈을_만들지_않는다() {
         runner.withPropertyValues("agent.enabled=false", "agent.api-key=test-key")
-                .run(context -> assertThat(context).doesNotHaveBean(AgentService.class));
+                .run(context -> {
+                    assertThat(context).doesNotHaveBean(AgentService.class);
+                    assertThat(context).doesNotHaveBean(EventInvestigator.class);
+                });
     }
 
     @Test
@@ -60,6 +65,7 @@ class AgentConfigTest {
                     assertThat(context.getBean(LlmClient.class))
                             .isInstanceOf(AnthropicLlmClient.class);
                     assertThat(context.getBean(AgentRunner.class)).isInstanceOf(QueryAgent.class);
+                    assertThat(context).hasSingleBean(EventInvestigator.class);
                 });
     }
 
