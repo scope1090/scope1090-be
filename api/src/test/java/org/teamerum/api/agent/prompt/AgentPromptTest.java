@@ -71,4 +71,18 @@ class AgentPromptTest {
     void claim_value는_단일_값만_쓰라고_안내한다() {
         assertThat(AgentPrompt.SYSTEM).contains("목록, 객체, null은 쓰지 않습니다");
     }
+
+    @Test
+    void 공항_건수는_공항_교통량_도구로_이벤트_조회는_이벤트_도구로_안내한다() {
+        assertThat(AgentPrompt.SYSTEM)
+                .contains("get_airport_traffic을 질문의 시간(분)으로 호출")
+                .contains("이벤트 유형, 항공기별 이벤트 조회에는 get_events");
+    }
+
+    @Test
+    void 같은_호출을_반복하지_말고_입력_형식을_설명하지_말라고_안내한다() {
+        assertThat(AgentPrompt.SYSTEM)
+                .contains("같은 도구를 같은 인자로 두 번 호출하면 조회가 중단")
+                .contains("자릿수, 진법");
+    }
 }
