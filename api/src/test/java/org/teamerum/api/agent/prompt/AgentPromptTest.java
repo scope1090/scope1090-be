@@ -66,4 +66,9 @@ class AgentPromptTest {
     void 오래된_데이터를_설명할_때도_현재와_지금이라는_단어를_쓰지_말라고_안내한다() {
         assertThat(AgentPrompt.SYSTEM).contains("오래된 데이터\"라고 설명하는 문장에서도");
     }
+
+    @Test
+    void claim_value는_단일_값만_쓰라고_안내한다() {
+        assertThat(AgentPrompt.SYSTEM).contains("목록, 객체, null은 쓰지 않습니다");
+    }
 }
