@@ -34,6 +34,10 @@ public class EventInvestigator {
     }
 
     public EventAnalysis investigate(EventView event) {
+        return run(event).analysis();
+    }
+
+    public InvestigationResult run(EventView event) {
         String request = InvestigationRequest.text(event);
         AgentOutcome outcome;
         try {
@@ -43,7 +47,9 @@ public class EventInvestigator {
                     "agent_investigate event_type={} status=llm_error http_status={}",
                     event.type(),
                     e.statusCode());
-            return result(event, LLM_ERROR_TEXT, emptyClaims(), null, null, AnalysisStatus.ERROR);
+            EventAnalysis failed =
+                    result(event, LLM_ERROR_TEXT, emptyClaims(), null, null, AnalysisStatus.ERROR);
+            return new InvestigationResult(failed, false, null);
         }
         AnalysisStatus status = statusOf(outcome);
         log.info(
@@ -55,23 +61,25 @@ public class EventInvestigator {
                 outcome.toolCalls().size(),
                 outcome.usage().inputTokens(),
                 outcome.usage().outputTokens());
-        return switch (status) {
-            case OK ->
-                    result(
-                            event,
-                            summary(outcome.answer()),
-                            claims(outcome.answer()),
-                            outcome,
-                            status);
-            case REJECTED -> result(event, REJECTED_TEXT, emptyClaims(), outcome, status);
-            case ERROR ->
-                    result(
-                            event,
-                            ERROR_TEXT_PREFIX + outcome.status().name(),
-                            emptyClaims(),
-                            outcome,
-                            status);
-        };
+        EventAnalysis analysis =
+                switch (status) {
+                    case OK ->
+                            result(
+                                    event,
+                                    summary(outcome.answer()),
+                                    claims(outcome.answer()),
+                                    outcome,
+                                    status);
+                    case REJECTED -> result(event, REJECTED_TEXT, emptyClaims(), outcome, status);
+                    case ERROR ->
+                            result(
+                                    event,
+                                    ERROR_TEXT_PREFIX + outcome.status().name(),
+                                    emptyClaims(),
+                                    outcome,
+                                    status);
+                };
+        return new InvestigationResult(analysis, true, outcome);
     }
 
     private static AnalysisStatus statusOf(AgentOutcome outcome) {
