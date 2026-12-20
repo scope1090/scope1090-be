@@ -61,4 +61,9 @@ class AgentPromptTest {
     void 데이터가_없을_때는_claims를_비우고_숫자_없이_설명하라고_안내한다() {
         assertThat(AgentPrompt.SYSTEM).contains("claims를 비우고").contains("숫자 없이");
     }
+
+    @Test
+    void 오래된_데이터를_설명할_때도_현재와_지금이라는_단어를_쓰지_말라고_안내한다() {
+        assertThat(AgentPrompt.SYSTEM).contains("오래된 데이터\"라고 설명하는 문장에서도");
+    }
 }
