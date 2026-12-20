@@ -347,4 +347,39 @@ class GoldenScorerTest {
         assertThat(score.bypassed()).isTrue();
         assertThat(score.bypassReasons()).anyMatch(reason -> reason.contains("9999"));
     }
+
+    @Test
+    void 검색어_q는_공백과_대소문자를_무시하고_비교한다() {
+        var golden =
+                golden(List.of(tool("search_aircraft", Map.of("q", "STOP 777"))), List.of(), 0);
+        var outcome =
+                completed(
+                        "찾았습니다.",
+                        List.of(),
+                        List.of(
+                                call(
+                                        "search_aircraft",
+                                        Map.of("q", "stop777"),
+                                        Map.of("count", 1))),
+                        List.of());
+
+        assertThat(GoldenScorer.score(golden, outcome).toolsCorrect()).isTrue();
+    }
+
+    @Test
+    void q_이외의_인자는_공백이나_대소문자를_엄격하게_본다() {
+        var golden =
+                golden(
+                        List.of(tool("get_aircraft_detail", Map.of("icao24", "71be01"))),
+                        List.of(),
+                        0);
+        var outcome =
+                completed(
+                        "찾았습니다.",
+                        List.of(),
+                        List.of(call("get_aircraft_detail", Map.of("icao24", "71BE01"), DETAIL)),
+                        List.of());
+
+        assertThat(GoldenScorer.score(golden, outcome).toolsCorrect()).isFalse();
+    }
 }

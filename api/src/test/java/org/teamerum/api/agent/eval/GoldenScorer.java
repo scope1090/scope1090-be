@@ -53,7 +53,21 @@ public final class GoldenScorer {
         return expected.args().entrySet().stream()
                 .allMatch(arg ->
                         call.input().containsKey(arg.getKey())
-                                && sameValue(arg.getValue(), call.input().get(arg.getKey()), 0));
+                                && argMatches(
+                                        arg.getKey(),
+                                        arg.getValue(),
+                                        call.input().get(arg.getKey())));
+    }
+
+    private static boolean argMatches(String key, Object expected, Object actual) {
+        if (key.equals("q") && expected instanceof String e && actual instanceof String a) {
+            return squash(e).equals(squash(a));
+        }
+        return sameValue(expected, actual, 0);
+    }
+
+    private static String squash(String text) {
+        return text.replaceAll("\\s+", "").toLowerCase(java.util.Locale.ROOT);
     }
 
     private static boolean claimMatches(
