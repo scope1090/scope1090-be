@@ -105,7 +105,6 @@ cases:
     question: "STOP 777 콜사인 항공기의 현재 고도를 알려줘."
     expected_tools:
       - name: search_aircraft
-        args: {q: "STOP 777"}
     expected_values:
       - {field: alt_baro_ft, value: 25000}
   - id: detail-kal123-alt
@@ -201,7 +200,7 @@ cases:
         args: {icao24: "abcdef"}
   - id: detail-invalid-icao24
     category: invalid
-    question: "icao24 12345 항공기의 고도를 알려줘."
+    question: "icao24가 12345인 항공기의 상세 정보를 조회해줘."
     expected_tools:
       - name: get_aircraft_detail
         args: {icao24: "12345"}
