@@ -177,4 +177,13 @@ class GoldenRunnerTest {
                 .contains("icao24=71be01")
                 .contains("고도는 12000ft입니다.");
     }
+
+    @Test
+    void 상세에_claims의_field와_값을_남긴다() {
+        AgentRunner runner = question -> good();
+
+        var report = GoldenRunner.run(List.of(golden("a")), runner);
+
+        assertThat(report.entries().get(0).detail()).contains("claims [alt_baro_ft=12000]");
+    }
 }

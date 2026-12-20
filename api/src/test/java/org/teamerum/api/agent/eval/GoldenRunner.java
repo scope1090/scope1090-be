@@ -67,6 +67,13 @@ public final class GoldenRunner {
                                     .map(c -> c.tool() + c.input() + "->" + c.result().status())
                                     .toList());
         }
+        if (outcome.answer() != null && !outcome.answer().claims().isEmpty()) {
+            out.append("; claims ")
+                    .append(
+                            outcome.answer().claims().stream()
+                                    .map(c -> c.field() + "=" + c.value())
+                                    .toList());
+        }
         String text = outcome.text() == null ? "" : outcome.text().replace('\n', ' ');
         if (text.length() > TEXT_LIMIT) {
             text = text.substring(0, TEXT_LIMIT) + "...";
