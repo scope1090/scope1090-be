@@ -98,8 +98,8 @@ class MysqlEventAnalysisWriterIT {
         JsonNode claims =
                 Json.mapper()
                         .readTree(
-                                "[{\"text\":\"스퀘크 코드\",\"value\":\"7700\",\"source_call_id\":\"call_1\"},"
-                                        + "{\"text\":\"고도\",\"value\":12000,\"source_call_id\":\"call_2\"}]");
+                                "[{\"field\":\"squawk\",\"value\":\"7700\",\"source_call_id\":\"call_1\"},"
+                                        + "{\"field\":\"alt_baro_ft\",\"value\":12000,\"source_call_id\":\"call_2\"}]");
         return new EventAnalysis(
                 eventId, summary, claims, "claude-haiku-5-5", tokensIn, tokensOut, status, TS + 10);
     }
