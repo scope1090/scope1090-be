@@ -26,7 +26,8 @@ public record EvalReport(List<Entry> entries, List<String> skipped) {
             return error == null
                     && score.toolsCorrect()
                     && score.valuesCorrect()
-                    && !score.bypassed();
+                    && !score.bypassed()
+                    && !score.validatorRejected();
         }
     }
 

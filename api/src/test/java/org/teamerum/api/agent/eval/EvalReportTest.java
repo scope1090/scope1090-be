@@ -164,4 +164,39 @@ class EvalReportTest {
 
         assertThat(markdown).contains("- 상세: 상태 COMPLETED; 응답 틀린 답");
     }
+
+    @Test
+    void 검증기가_거부했던_케이스는_통과해도_상세에_적는다() {
+        var golden = golden("ok");
+        var violation =
+                new org.teamerum.api.agent.validate.Violation(
+                        org.teamerum.api.agent.validate.Violation.Code.NUMBER_NOT_IN_RESULT, "7");
+        var answer =
+                new AgentAnswer("답", List.of(new Claim("count", 3, "call_1")), null, "", List.of());
+        var outcome =
+                new AgentOutcome(
+                        Status.COMPLETED,
+                        "답",
+                        List.of(
+                                new org.teamerum.api.agent.tool.ToolCallRecord(
+                                        "call_1",
+                                        "get_events",
+                                        Map.of(),
+                                        org.teamerum.api.agent.tool.ToolResult.ok(
+                                                "call_1", Map.of("count", 3)))),
+                        new Usage(10, 5),
+                        List.of(violation),
+                        answer);
+        var entry =
+                new EvalReport.Entry(
+                        golden,
+                        GoldenScorer.score(golden, outcome),
+                        List.of("get_events"),
+                        null,
+                        "상태 COMPLETED; 검증기 거부 [NUMBER_NOT_IN_RESULT(7)]");
+
+        String markdown = new EvalReport(List.of(entry)).toMarkdown(Map.of());
+
+        assertThat(markdown).contains("## 실패 상세").contains("NUMBER_NOT_IN_RESULT(7)");
+    }
 }
