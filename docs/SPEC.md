@@ -34,6 +34,7 @@
 | 2.10 | 2026-12-16 | WebSocket 구독의 상한 처리와 오류 규칙(D28). 9.5.3 반영 |
 | 2.11 | 2026-12-19 | 복원할 수 없는 Redis 상태의 처리(D29), WebSocket 허용 출처와 느린 클라이언트 판정(D30), 프론트를 `scope1090-fe`로 변경(D31). 2, 3, 9.5.1, 9.5.2, 9.5.3, 9.5.4, 10, 13장 반영 |
 | 2.12 | 2026-12-19 | 항적 조회의 기본 시각·빈 결과·구간 분리(D32), 검색(D33), 이벤트 조회(D34), 공항 교통 현황(D35), PartitionManager 규칙과 메트릭(D36), api 지표 이름과 종단 지연 기록 범위(D37). 9.4.3, 9.4.4, 9.5.2, 11장 반영 |
+| 2.13 | 2026-12-20 | 오염 주입 판정 기준(중복 기대값 보정, 허용 오차, 기준 실행 2회 이상)과 주입 점의 집계 규칙(D38). 8.2, 9.2.3, 12장, 13장 P3 반영 |
 
 ---
 
@@ -382,7 +383,7 @@ default.timestamp.extractor=org.teamerum.processor.topology.IngestTimestampExtra
 
 ### 8.2 규칙
 
-- 리플레이는 `ts_event_ms`를 **스케일링/보정하지 않는다**. 배속은 가짜 소스 서버가 폴링 사이에 `now`를 진행시키는 크기(`poll-interval-ms × 배속`)로 정하고, 각 점의 `ts_event_ms`는 원본 그대로다. (시각을 압축하면 겉보기 속도가 배속만큼 커져 "순간이동" 검증이 오작동한다.)
+- 리플레이는 `ts_event_ms`를 **스케일링/보정하지 않는다**. 배속은 가짜 소스 서버가 실제 경과 시간에 곱해 시뮬레이션 시각 `T`를 진행시키는 비율이고(9.2.3), 폴링 사이의 시뮬레이션 간격은 `주기 × 배속`이 된다. 각 점의 `ts_event_ms`는 원본 그대로다. (시각을 압축하면 겉보기 속도가 배속만큼 커져 "순간이동" 검증이 오작동한다.)
 - processor는 벽시계를 쓰지 않는다. 오래된 항공기 정리 등은 **STREAM_TIME 펑추에이터**로 한다.
 - API의 `stream_now_ms` = 상태 토픽에서 본 **최대 `ts_ingest_ms`**. 신선도(`age_sec`, `stale`)는 이 값 기준으로 계산한다(라이브/리플레이 공통).
 - **종단 지연** = 클라이언트(또는 api 송신) 시점 벽시계 − `emit_wall_ms`. 헤더는 processor가 출력 레코드에 그대로 **전파**한다(상태 레코드는 입력 레코드의 헤더 값을 복사). 단, tombstone(9.3.8)은 입력 레코드가 없으므로 `schema_version` 헤더만 붙인다.
@@ -480,6 +481,9 @@ collector 밖의 **가짜 소스 서버**(별도 저장소, Python)가 adsb.fi�
     - 잘못된 icao24 → collector에서 `invalid_icao24`로 폐기되므로 `collector_dropped_total` 증가분으로 비교
     - bbox 안 순간이동 좌표 → processor `IMPLIED_SPEED_TOO_HIGH`, `processor_dropped_total` 증가분으로 비교
   - collector는 한 주기에서 `icao24`당 `ts_event_ms`가 가장 큰 1건만 남기므로(`ReportMerger`), 같은 응답이나 같은 주기에 담은 중복·늦은 점은 processor까지 가지 않는다. 그래서 위처럼 주기를 나누어 담는다.
+  - 주입은 관측을 추가하지 않고 그 주기의 현재 점을 **대신해** 이전 관측을 내보낸다. 그래서 주입 실행의 `processor_records_in_total`은 기준 실행과 거의 같고, 중복 증가분은 주입 건수보다 작아진다(13장 P3 DoD, D38).
+  - 한 주기의 주입 선택은 항공기별로 저장해 원 두 개의 응답에 같은 값으로 담고, 주입 건수는 항공기당 1건으로 센다. 중복과 늦은 점은 이전 주기 관측이 있는 항공기에서 고른다.
+  - 주입한 점에는 `seen_pos` 상한(`--max-seen-pos-sec`)이 적용되지 않는다(상한은 주입 전에 적용한다).
   - 주입 건수는 서버가 **응답에 실제로 담아 보낸 것만** 세어 지표 `replay_injected_total{kind}`로 노출한다. 같은 점을 다시 폴링하면 자연 중복도 생기므로, 검증은 주입 없는 기준 실행 대비 증가분으로 비교한다.
 - 라이브 소스와 **동시에** 실행하지 않는다(상태를 오염시킴). 소스는 하나만 켠다.
 
@@ -977,7 +981,7 @@ api:
 | 토폴로지      | processor 로직 전체                                        | **`TopologyTestDriver`** — 필수 시나리오: ①중복 ②순서 뒤바뀜(허용 범위/초과) ③순간이동 1회 및 연속 3회(기준점 재설정) ④이륙→착륙 이벤트 및 근처 공항 기록 ⑤공항 진입/이탈 히스테리시스 ⑥긴급 squawk 전환 ⑦SIGNAL_LOST 후 tombstone ⑧DLQ 사유별 ⑨값이 없는 신호(편명 미수신·유지·만료·새 값·late 점) |
 | 통합        | collector→Kafka→processor→sink→Redis/MySQL             | Testcontainers. 골든 입력을 넣고 결과 행/키 수와 값 검증                                                                                                                                   |
 | 멱등        | 같은 입력 2회 처리                                            | Redis 값 불변, MySQL 행 수 불변(UNIQUE 키)                                                                                                                                         |
-| E2E(리플레이) | 오염 주입 리플레이 | 서버가 응답에 담은 종류별 주입 건수(`replay_injected_total{kind}`)와, 주입 없는 기준 실행 대비 증가분이 일치하는지 검증: 중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`(범위·icao24)와 `processor_dropped_total`(순간이동) |
+| E2E(리플레이) | 오염 주입 리플레이 | 서버가 응답에 담은 종류별 주입 건수(`replay_injected_total{kind}`)와, 주입 없는 기준 실행 대비 증가분이 일치하는지 검증: 중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`(범위·icao24)와 `processor_dropped_total`(순간이동). 기대값과 허용 오차는 13장 P3 DoD(D38) |
 | 부하        | speed 1→10→100                                       | 처리량, lag, 지연, CPU/메모리 기록(P4)                                                                                                                                               |
 | 장애        | 앱/브로커 강제 종료                                            | lag 회복 시간, 중복/유실 여부                                                                                                                                                        |
 
@@ -1015,6 +1019,7 @@ api:
 - processor 전체 구현(9.3.3~9.3.8): 중복/순서/순간이동/플래그/phase/이벤트(이륙·착륙 포함)/`SIGNAL_LOST` 주기 작업. 12장 `TopologyTestDriver` 시나리오 전부 통과
 - sink-mysql-events(`flight_events`), api의 REST 5·6, 이벤트/DLQ 확인용 Grafana 패널
 - **DoD**: 오염 주입 리플레이(dup 2%, late 1%, glitch 0.1%)에서 주입 없는 기준 실행 대비 증가분이 종류별 주입 건수와 허용 오차 내 일치(중복→`processor_duplicates_total`, 늦은 점→`processor_late_total`, glitch→`collector_dropped_total`/`processor_dropped_total`).
+  기준 실행은 주입 없이 같은 입력·시드·시작 시각으로 2회 이상 돌린다. 기대값은 늦은 점·glitch는 종류별 주입 건수, 중복은 `주입 건수 × (1 − 2 × 기준 중복률)`(기준 중복률 = 기준 실행의 `processor_duplicates_total / processor_records_in_total` 평균)이고, 허용 오차는 `max(기준 실행 간 차이, 기대값의 10%)`이다(D38).
   공항별 이륙/착륙 이벤트가 `/airports/{icao}/traffic`에 나온다.
 - `common`의 `AirportIndex`(+단위 테스트), `tools/fetch-static.sh`(OurAirports `airports.csv`): 이벤트 규칙(이륙/착륙, 공항 진입/이탈)에서 사용
 
