@@ -6,8 +6,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.teamerum.api.auth.service.AccessToken;
+import org.teamerum.api.auth.service.AuthTokens;
 import org.teamerum.api.auth.service.LoginService;
+import org.teamerum.api.auth.service.RefreshService;
 import org.teamerum.api.auth.service.SignupService;
 import org.teamerum.api.auth.service.UserInfo;
 
@@ -17,10 +18,13 @@ class AuthController {
 
     private final SignupService signupService;
     private final LoginService loginService;
+    private final RefreshService refreshService;
 
-    AuthController(SignupService signupService, LoginService loginService) {
+    AuthController(
+            SignupService signupService, LoginService loginService, RefreshService refreshService) {
         this.signupService = signupService;
         this.loginService = loginService;
+        this.refreshService = refreshService;
     }
 
     @PostMapping("/signup")
@@ -30,14 +34,32 @@ class AuthController {
     }
 
     @PostMapping("/login")
-    LoginResponse login(@RequestBody LoginRequest request) {
-        AccessToken token = loginService.login(request.email(), request.password());
-        return new LoginResponse(token.value(), token.expiresInSec());
+    TokenResponse login(@RequestBody LoginRequest request) {
+        return TokenResponse.of(loginService.login(request.email(), request.password()));
+    }
+
+    @PostMapping("/refresh")
+    TokenResponse refresh(@RequestBody RefreshRequest request) {
+        return TokenResponse.of(refreshService.refresh(request.refreshToken()));
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void logout(@RequestBody RefreshRequest request) {
+        refreshService.logout(request.refreshToken());
     }
 
     record LoginRequest(String email, String password) {}
 
-    record LoginResponse(String accessToken, long expiresIn) {}
+    record RefreshRequest(String refreshToken) {}
+
+    record TokenResponse(String accessToken, String refreshToken, long expiresIn) {
+
+        static TokenResponse of(AuthTokens tokens) {
+            return new TokenResponse(
+                    tokens.accessToken(), tokens.refreshToken(), tokens.expiresInSec());
+        }
+    }
 
     record SignupRequest(String email, String password, String displayName) {}
 }

@@ -36,6 +36,7 @@
 | 2.12 | 2026-12-19 | 항적 조회의 기본 시각·빈 결과·구간 분리(D32), 검색(D33), 이벤트 조회(D34), 공항 교통 현황(D35), PartitionManager 규칙과 메트릭(D36), api 지표 이름과 종단 지연 기록 범위(D37). 9.4.3, 9.4.4, 9.5.2, 11장 반영 |
 | 2.13 | 2026-12-20 | 오염 주입 판정 기준(중복 기대값 보정, 허용 오차, 기준 실행 2회 이상)과 주입 점의 집계 규칙(D38). 8.2, 9.2.3, 12장, 13장 P3 반영 |
 | 2.14 | 2026-12-21 | P6 인증 첫 구현: 저장소는 MyBatis와 스키마 접두사 사용, 오류 코드 `INVALID_CREDENTIALS`·`UNAUTHORIZED`·`EMAIL_ALREADY_EXISTS`, 비밀번호 72바이트 상한. 9.5.2, 15장 반영 |
+| 2.15 | 2026-12-21 | P6 리프레시 토큰: 불투명 난수 토큰, 로그인마다 가족(family) 생성, 재사용·동시 갱신 경쟁 시 가족 전체 폐기, 오류 코드 `INVALID_REFRESH_TOKEN`. 9.5.2, 15장 반영 |
 
 ---
 
@@ -728,7 +729,7 @@ return 1
 | HTTP | code                                |
 |------|-------------------------------------|
 | 400  | `INVALID_PARAMETER`, `INVALID_BBOX` |
-| 401  | `INVALID_CREDENTIALS`, `UNAUTHORIZED` |
+| 401  | `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `INVALID_REFRESH_TOKEN` |
 | 404  | `NOT_FOUND`                         |
 | 409  | `EMAIL_ALREADY_EXISTS` (P6)         |
 | 503  | `NOT_READY`, `UPSTREAM_UNAVAILABLE` |
@@ -1139,11 +1140,12 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 |-----------------------------|----------------------------------------------------------------|
 | `POST /api/v1/auth/signup`  | `{email,password,display_name}` → 201                          |
 | `POST /api/v1/auth/login`   | `{email,password}` → `{access_token,refresh_token,expires_in}` |
-| `POST /api/v1/auth/refresh` | `{refresh_token}` → 새 토큰 쌍(회전)                                 |
-| `POST /api/v1/auth/logout`  | 리프레시 토큰 폐기                                                     |
+| `POST /api/v1/auth/refresh` | `{refresh_token}` → `{access_token,refresh_token,expires_in}`(회전) |
+| `POST /api/v1/auth/logout`  | `{refresh_token}` → 204. 토큰이 속한 로그인 세션(가족) 전체 폐기 |
 | `GET /api/v1/me`            | 내 정보                                                           |
 
 - 오류 응답은 9.5.2와 같은 형식이다. 이미 가입된 이메일은 409 `EMAIL_ALREADY_EXISTS`, 로그인 실패는 401 `INVALID_CREDENTIALS`, 토큰이 없거나 변조·만료됐거나 사용자가 삭제된 `/me` 요청은 401 `UNAUTHORIZED`다.
+- 리프레시 토큰이 없거나 만료·폐기·재사용된 경우는 모두 같은 401 `INVALID_REFRESH_TOKEN`이다. 이미 사용된 토큰을 다시 보내거나 같은 토큰으로 동시에 갱신해 선점에 실패하면 같은 가족의 모든 토큰을 폐기한다. 로그아웃해도 이미 발급된 액세스 토큰은 만료(최대 15분)까지 유효하다.
 - 로그인 실패 메시지는 **계정 존재 여부를 구분하지 않는다**(`INVALID_CREDENTIALS`). 로그인 레이트 리밋: IP+이메일 기준 분당 5회.
 - 접근 정책: 지도 데이터 REST/WebSocket은 공개 읽기(설정으로 인증 필수 전환 가능), **Agent 엔드포인트는 USER 이상**, 내부 상태 조회는 ADMIN. 사용자별 Agent 일일 할당량(기본
   50회).

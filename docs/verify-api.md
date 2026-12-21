@@ -184,3 +184,20 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/me               
 - 계정이 없든 비밀번호가 틀리든 로그인 실패는 401 `INVALID_CREDENTIALS`로 같다.
 - `JWT_SECRET` 없이 `Authorization: Bearer` 헤더를 보내면 500이다. 헤더가 없는 요청은 영향이 없다.
 - 현재 `/api/v1/me`를 제외한 모든 엔드포인트는 인증 없이 열려 있다.
+
+## 토큰 갱신과 로그아웃
+
+```bash
+curl -s -X POST localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"a@example.com","password":"correct-horse-1"}'    # access_token, refresh_token, expires_in
+curl -s -X POST localhost:8080/api/v1/auth/refresh -H 'Content-Type: application/json' \
+  -d '{"refresh_token":"<refresh_token>"}'                       # 새 access_token, refresh_token
+curl -s -X POST localhost:8080/api/v1/auth/refresh -H 'Content-Type: application/json' \
+  -d '{"refresh_token":"<이미 쓴 refresh_token>"}'                # 401 INVALID_REFRESH_TOKEN, 같은 세션의 토큰 전부 폐기
+curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/auth/logout \
+  -H 'Content-Type: application/json' -d '{"refresh_token":"<refresh_token>"}'   # 204
+```
+
+- 갱신할 때마다 리프레시 토큰이 바뀐다. 이전 토큰은 한 번만 쓸 수 있다.
+- 없는 토큰, 만료, 폐기, 재사용은 모두 같은 401 `INVALID_REFRESH_TOKEN` 응답이다.
+- 로그아웃은 없는 토큰이어도 204다. 같은 로그인 세션의 토큰만 폐기되고 다른 기기의 세션은 유지된다.

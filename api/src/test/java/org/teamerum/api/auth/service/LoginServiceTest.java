@@ -2,8 +2,10 @@ package org.teamerum.api.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -31,6 +33,7 @@ class LoginServiceTest {
                     "scope1090",
                     900_000,
                     Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC));
+    private final RefreshTokenService refreshTokens = mock(RefreshTokenService.class);
     private UserRepository users;
     private LoginService service;
 
@@ -41,22 +44,24 @@ class LoginServiceTest {
         when(users.findByEmail("a@example.com"))
                 .thenReturn(Optional.of(new UserRow(7, "a@example.com", hash, "이름", "USER", 1L)));
         when(users.findByEmail("none@example.com")).thenReturn(Optional.empty());
-        service = new LoginService(users, encoder, tokens);
+        when(refreshTokens.issueForLogin(7)).thenReturn("refresh-7");
+        service = new LoginService(users, encoder, tokens, refreshTokens);
     }
 
     @Test
     void 올바른_자격_증명이면_액세스_토큰을_발급한다() {
         var token = service.login("a@example.com", PASSWORD);
 
-        var verified = tokens.verify(token.value());
+        var verified = tokens.verify(token.accessToken());
         assertThat(verified.userId()).isEqualTo(7);
         assertThat(verified.role()).isEqualTo("USER");
         assertThat(token.expiresInSec()).isEqualTo(900);
+        assertThat(token.refreshToken()).isEqualTo("refresh-7");
     }
 
     @Test
     void 이메일은_공백과_대소문자를_정규화해서_찾는다() {
-        assertThat(service.login("  A@Example.COM ", PASSWORD).value()).isNotBlank();
+        assertThat(service.login("  A@Example.COM ", PASSWORD).accessToken()).isNotBlank();
     }
 
     @Test
@@ -80,6 +85,14 @@ class LoginServiceTest {
         catchLogin("none@example.com", PASSWORD);
 
         verify(encoder, times(1)).matches(anyString(), anyString());
+    }
+
+    @Test
+    void 로그인에_실패하면_리프레시_토큰을_발급하지_않는다() {
+        catchLogin("a@example.com", "wrong-password-1");
+        catchLogin("none@example.com", PASSWORD);
+
+        verify(refreshTokens, never()).issueForLogin(anyLong());
     }
 
     @Test
