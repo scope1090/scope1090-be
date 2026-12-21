@@ -15,6 +15,8 @@ public interface RefreshTokenMapper {
 
     RefreshTokenRow findByHash(@Param("tokenHash") String tokenHash);
 
+    RefreshTokenRow findByHashForUpdate(@Param("tokenHash") String tokenHash);
+
     int markUsed(@Param("tokenHash") String tokenHash, @Param("nowMs") long nowMs);
 
     int revokeFamily(@Param("familyId") String familyId, @Param("nowMs") long nowMs);

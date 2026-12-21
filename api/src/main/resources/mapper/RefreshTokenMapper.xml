@@ -13,6 +13,13 @@
         WHERE token_hash = #{tokenHash}
     </select>
 
+    <select id="findByHashForUpdate" resultType="org.teamerum.api.auth.repository.RefreshTokenRow">
+        SELECT id, user_id, token_hash, family_id, created_ms, expires_ms, used_ms, revoked_ms
+        FROM scope1090_auth.refresh_tokens
+        WHERE token_hash = #{tokenHash}
+        FOR UPDATE
+    </select>
+
     <update id="markUsed">
         UPDATE scope1090_auth.refresh_tokens
         SET used_ms = #{nowMs}

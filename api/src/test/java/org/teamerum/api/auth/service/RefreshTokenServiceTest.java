@@ -94,7 +94,7 @@ class RefreshTokenServiceTest {
 
     @Test
     void 없는_토큰은_아무것도_쓰지_않고_거부한다() {
-        when(tokens.findByHash(anyString())).thenReturn(Optional.empty());
+        when(tokens.findByHashForUpdate(anyString())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.rotate(RAW))
                 .isInstanceOf(InvalidRefreshTokenException.class);
@@ -147,7 +147,7 @@ class RefreshTokenServiceTest {
             assertThatThrownBy(() -> service.rotate(raw))
                     .isInstanceOf(InvalidRefreshTokenException.class);
         }
-        verify(tokens, never()).findByHash(any());
+        verify(tokens, never()).findByHashForUpdate(any());
         verifyNoWrites();
     }
 
@@ -173,6 +173,8 @@ class RefreshTokenServiceTest {
 
     private void stubRow(RefreshTokenRow row) {
         when(tokens.findByHash(RefreshTokenService.hash(RAW))).thenReturn(Optional.of(row));
+        when(tokens.findByHashForUpdate(RefreshTokenService.hash(RAW)))
+                .thenReturn(Optional.of(row));
     }
 
     private static RefreshTokenRow row(Long usedMs, Long revokedMs, long expiresMs) {
