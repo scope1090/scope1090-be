@@ -29,6 +29,7 @@ import org.teamerum.api.agent.run.AgentMetrics;
 import org.teamerum.api.agent.run.AgentOutcome;
 import org.teamerum.api.agent.run.AgentOutcome.Status;
 import org.teamerum.api.agent.run.AgentRunner;
+import org.teamerum.api.agent.run.SlidingWindowLimiter;
 import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.api.agent.validate.AgentAnswer;
@@ -61,6 +62,7 @@ class InvestigationListenerTest {
     private final List<EventAnalysis> saved = new ArrayList<>();
     private final Deque<Object> saveResults = new ArrayDeque<>();
     private AgentRunner runner = question -> completed();
+    private int hourlyCap = 1_000;
 
     private InvestigationListener listener() {
         EventInvestigator investigator =
@@ -83,7 +85,10 @@ class InvestigationListenerTest {
                 };
         InvestigationGate gate =
                 new InvestigationGate(
-                        CLOCK, TEN_MIN, new InvestigationCooldown(CLOCK, TEN_MIN, 100));
+                        CLOCK,
+                        TEN_MIN,
+                        new InvestigationCooldown(CLOCK, TEN_MIN, 100),
+                        new SlidingWindowLimiter(CLOCK, hourlyCap, 3_600_000L));
         return new InvestigationListener(
                 investigator, writer, gate, new AgentMetrics(meters), 3, 0);
     }
@@ -156,6 +161,36 @@ class InvestigationListenerTest {
         assertThat(questions).hasSize(2);
         assertThat(saved).hasSize(2);
         assertThat(count("agent.investigations.skipped", "reason", "cooldown")).isEqualTo(1.0);
+    }
+
+    @Test
+    void 시간당_상한을_넘은_이벤트는_모델을_부르지_않고_건너뛴다() {
+        hourlyCap = 2;
+
+        receiveAll(
+                record(EventType.SIGNAL_LOST, "71be01", NOW),
+                record(EventType.SIGNAL_LOST, "71be02", NOW),
+                record(EventType.SIGNAL_LOST, "71be03", NOW));
+
+        assertThat(questions).hasSize(2);
+        assertThat(saved).hasSize(2);
+        assertThat(count("agent.investigations.skipped", "reason", "capped")).isEqualTo(1.0);
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void 상한으로_건너뛴_항공기는_쿨다운으로_세지_않는다() {
+        hourlyCap = 1;
+
+        receiveAll(
+                record(EventType.SIGNAL_LOST, "71be01", NOW),
+                record(EventType.SIGNAL_LOST, "71be02", NOW),
+                record(EventType.SIGNAL_LOST, "71be02", NOW));
+
+        assertThat(questions).hasSize(1);
+        assertThat(count("agent.investigations.skipped", "reason", "capped")).isEqualTo(2.0);
+        assertThat(meters.find("agent.investigations.skipped").tag("reason", "cooldown").counter())
+                .isNull();
     }
 
     @Test

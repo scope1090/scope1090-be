@@ -36,6 +36,10 @@ public class InvestigationCooldown {
         return true;
     }
 
+    public synchronized void cancel(String icao24) {
+        lastStartedMs.remove(icao24);
+    }
+
     private void evict(long now) {
         Iterator<Map.Entry<String, Long>> oldest = lastStartedMs.entrySet().iterator();
         while (oldest.hasNext()) {

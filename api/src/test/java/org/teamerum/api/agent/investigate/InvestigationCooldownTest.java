@@ -90,6 +90,36 @@ class InvestigationCooldownTest {
     }
 
     @Test
+    void 취소하면_같은_항공기를_바로_다시_시작할_수_있다() {
+        InvestigationCooldown cooldown = new InvestigationCooldown(clock, TEN_MIN, 10);
+        cooldown.tryStart("71be01");
+
+        cooldown.cancel("71be01");
+
+        assertThat(cooldown.tryStart("71be01")).isTrue();
+    }
+
+    @Test
+    void 취소는_다른_항공기의_쿨다운에_영향을_주지_않는다() {
+        InvestigationCooldown cooldown = new InvestigationCooldown(clock, TEN_MIN, 10);
+        cooldown.tryStart("71be01");
+        cooldown.tryStart("71be02");
+
+        cooldown.cancel("71be01");
+
+        assertThat(cooldown.tryStart("71be02")).isFalse();
+    }
+
+    @Test
+    void 기록이_없는_항공기를_취소해도_오류가_없다() {
+        InvestigationCooldown cooldown = new InvestigationCooldown(clock, TEN_MIN, 10);
+
+        cooldown.cancel("71be01");
+
+        assertThat(cooldown.tryStart("71be01")).isTrue();
+    }
+
+    @Test
     void 쿨다운과_최대_개수는_양수여야_한다() {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> new InvestigationCooldown(clock, 0, 10));
