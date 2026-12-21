@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -219,10 +220,10 @@ class AuthRefreshIT {
         assertThat(post("/api/v1/auth/logout", "{}").statusCode()).isEqualTo(204);
     }
 
-    @Test
+    @RepeatedTest(50)
     void 같은_토큰으로_동시에_갱신하면_한_요청만_성공하고_가족이_폐기된다() throws Exception {
         String token = login().get("refresh_token").asText();
-        int requests = 8;
+        int requests = 32;
 
         List<CompletableFuture<HttpResponse<String>>> futures = new ArrayList<>();
         for (int i = 0; i < requests; i++) {

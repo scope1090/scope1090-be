@@ -53,6 +53,7 @@ agent:
   api-key: ${ANTHROPIC_API_KEY:}
   base-url: https://api.anthropic.com
   rate-limit-per-minute: 20
+  daily-limit-per-user: 50
   cache-ttl-ms: 60000
   cache-max-entries: 100
   investigator:

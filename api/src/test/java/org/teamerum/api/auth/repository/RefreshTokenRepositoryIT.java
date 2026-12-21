@@ -99,6 +99,14 @@ class RefreshTokenRepositoryIT {
     }
 
     @Test
+    void 잠그고_조회해도_같은_행을_돌려준다() {
+        repository.insert(userId, HASH, FAMILY, NOW, EXPIRES);
+
+        assertThat(repository.findByHashForUpdate(HASH)).isEqualTo(repository.findByHash(HASH));
+        assertThat(repository.findByHashForUpdate("b".repeat(64))).isEmpty();
+    }
+
+    @Test
     void 같은_해시를_두_번_저장하면_중복_예외가_난다() {
         repository.insert(userId, HASH, FAMILY, NOW, EXPIRES);
 

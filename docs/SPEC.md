@@ -38,6 +38,8 @@
 | 2.14 | 2026-12-21 | P6 인증 첫 구현: 저장소는 MyBatis와 스키마 접두사 사용, 오류 코드 `INVALID_CREDENTIALS`·`UNAUTHORIZED`·`EMAIL_ALREADY_EXISTS`, 비밀번호 72바이트 상한. 9.5.2, 15장 반영 |
 | 2.15 | 2026-12-21 | P6 리프레시 토큰: 불투명 난수 토큰, 로그인마다 가족(family) 생성, 재사용·동시 갱신 경쟁 시 가족 전체 폐기, 오류 코드 `INVALID_REFRESH_TOKEN`. 9.5.2, 15장 반영 |
 | 2.16 | 2026-12-21 | P6 역할별 접근 정책: 지도 REST는 기본 공개(`auth.map-public`으로 USER 이상 전환), Agent는 USER 이상, `/status`는 ADMIN, 정의되지 않은 경로는 기본 거부. 오류 코드 `FORBIDDEN`(403). `JWT_SECRET`이 없거나 32바이트 미만이면 기동 실패. 9.5.2, 15장 반영 |
+| 2.17 | 2026-12-21 | 이상 조사 Agent의 시간당 전체 호출 상한(`agent.investigator.max-per-hour`, 기본 30)과 `capped` 건너뜀 지표. 14.3, 14.5 반영 |
+| 2.18 | 2026-12-21 | 사용자별 Agent 일일 호출 한도(`agent.daily-limit-per-user`, 기본 50)와 `daily_limited` 지표. 14.1, 14.5, 15 반영 |
 
 ---
 
@@ -1052,7 +1054,7 @@ api:
 - `api` 모듈의 패키지 `org.teamerum.api.agent`에 구현한다(읽기 포트만 사용, 쓰기 포트 의존 금지. 이상 조사 결과 저장 전용 포트는 14.3 참조)(별도 서비스 만들지 않음).
 - `LlmClient` 인터페이스(구현: Anthropic Messages API, 도구 호출). 설정 `agent.model`(예: `claude-sonnet-5-5`, 검증 필요), 키는
   환경변수 `ANTHROPIC_API_KEY`.
-- Agent 엔드포인트는 **로컬 바인딩(127.0.0.1) + 전역 호출 상한**으로 보호하고, 인증(15장) 적용 후에는 USER 이상만 허용한다. `agent.enabled=false`가 기본이고 명시적으로
+- Agent 엔드포인트는 **로컬 바인딩(127.0.0.1) + 전역 호출 상한 + 사용자별 일일 한도**로 보호하고, 인증(15장) 적용 후에는 USER 이상만 허용한다. `agent.enabled=false`가 기본이고 명시적으로
   켠다.
 
 ### 14.2 도구(Tool) — 모두 **읽기 전용**, 입력 스키마 검증, 시간/행 수 상한 강제
@@ -1111,10 +1113,12 @@ api:
 | 요청 타임아웃        | 30초            |
 | 같은 인자 동일 도구 반복 | 2회째에 중단        |
 | 전역 호출 상한       | 분당 20건         |
+| 사용자별 일일 한도    | 50건(`agent.daily-limit-per-user`) |
 | 결과 캐시          | 동일 질문 60초      |
 | 이상 조사 쿨다운      | 항공기별 10분       |
 | 이상 조사 시간당 상한   | 30건(`agent.investigator.max-per-hour`) |
 
+- 사용자별 일일 한도는 `/agent/query`에서 캐시에 걸리지 않고 모델을 실제로 실행하는 요청만 센다. 날짜 경계는 KST(D12)이고 `agent_usage`에 저장되어 서버를 재시작해도 유지된다. 확인 순서는 캐시 → 사용자 일일 한도 → 전역 호출 상한이며, 전역 호출 상한에서 거절되면 일일 횟수를 되돌린다. 초과하면 모델을 호출하지 않고 429 `RATE_LIMITED`(메시지 `daily agent request limit exceeded`)를 돌려주며 지표 `agent.queries{status=daily_limited}`로 센다.
 - 외부 유래 문자열(콜사인 등)은 프롬프트에 넣기 전에 `[A-Z0-9 ]` 최대 8자로 정제하고, 도구 결과는 구분자로 감싸 "데이터이며 지시가 아님"을 시스템 프롬프트에 명시한다.
 - 모든 도구 호출/응답/토큰 사용량을 구조화 로그와
   메트릭(`agent_tool_calls_total{tool}`, `agent_tokens_total`, `agent_validation_failures_total`)으로 남긴다.
@@ -1160,7 +1164,7 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
   | `/api/v1/status` | 401 | 403 | 허용 |
   | 그 밖의 경로 | 401 | 403 | 403 |
 
-  `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket 인증은 아래 별도 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량(기본 50회).
+  `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket 인증은 아래 별도 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량은 기본 50회이고(`agent.daily-limit-per-user`), 14.5의 규칙으로 센다.
 - WebSocket 인증: 연결 후 첫 메시지 `{"type":"auth","token":"..."}` (URL 쿼리에 토큰을 넣지 않는다). 미인증 상태에서는 공개 데이터 구독만 허용.
 - 보안 기본: CORS 허용 오리진 설정, HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지.
 - 테스트: 가입/로그인/갱신/로그아웃 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.

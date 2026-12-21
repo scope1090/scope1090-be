@@ -19,6 +19,7 @@ import org.teamerum.api.agent.run.QueryAgent;
 import org.teamerum.api.agent.tool.ToolRegistry;
 import org.teamerum.api.airport.AirportDirectory;
 import org.teamerum.api.live.LiveIndex;
+import org.teamerum.api.port.AgentQuota;
 import org.teamerum.api.port.AircraftReader;
 import org.teamerum.api.port.EventReader;
 import org.teamerum.api.port.TrackReader;
@@ -34,6 +35,7 @@ class AgentConfigTest {
                     .withBean(AircraftReader.class, () -> mock(AircraftReader.class))
                     .withBean(EventReader.class, () -> mock(EventReader.class))
                     .withBean(TrackReader.class, () -> mock(TrackReader.class))
+                    .withBean(AgentQuota.class, () -> mock(AgentQuota.class))
                     .withBean(AirportDirectory.class, () -> mock(AirportDirectory.class))
                     .withPropertyValues("api.geofence.enter-km=15");
 

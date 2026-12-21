@@ -2,6 +2,7 @@ package org.teamerum.api.adapter.in.rest;
 
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -10,6 +11,7 @@ import org.teamerum.api.agent.run.AgentReply;
 import org.teamerum.api.agent.run.AgentService;
 import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.validate.AgentAnswer;
+import org.teamerum.api.auth.service.VerifiedToken;
 
 @RestController
 @ConditionalOnProperty(name = "agent.enabled", havingValue = "true")
@@ -24,11 +26,16 @@ class AgentController {
     }
 
     @PostMapping("/api/v1/agent/query")
-    QueryResponse query(@RequestBody(required = false) QueryRequest request) {
+    QueryResponse query(
+            @AuthenticationPrincipal VerifiedToken principal,
+            @RequestBody(required = false) QueryRequest request) {
         String question = question(request);
-        AgentReply reply = service.ask(question);
+        AgentReply reply = service.ask(principal.userId(), question);
         if (reply.status() == AgentReply.Status.RATE_LIMITED) {
             throw ApiException.rateLimited();
+        }
+        if (reply.status() == AgentReply.Status.DAILY_LIMIT_EXCEEDED) {
+            throw ApiException.dailyLimitExceeded();
         }
         AgentOutcome outcome = reply.outcome();
         AgentAnswer answer = outcome.answer();
