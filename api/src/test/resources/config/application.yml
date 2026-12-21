@@ -1,0 +1,2 @@
+auth:
+  jwt-secret: test-only-jwt-secret-for-integration-tests-0123456789
