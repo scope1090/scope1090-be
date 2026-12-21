@@ -15,15 +15,21 @@ public class LoginService {
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final JwtTokenService tokens;
+    private final RefreshTokenService refreshTokens;
     private volatile String dummyHash;
 
-    public LoginService(UserRepository users, PasswordEncoder encoder, JwtTokenService tokens) {
+    public LoginService(
+            UserRepository users,
+            PasswordEncoder encoder,
+            JwtTokenService tokens,
+            RefreshTokenService refreshTokens) {
         this.users = users;
         this.encoder = encoder;
         this.tokens = tokens;
+        this.refreshTokens = refreshTokens;
     }
 
-    public AccessToken login(String email, String password) {
+    public AuthTokens login(String email, String password) {
         if (email == null || email.isBlank() || password == null || password.isEmpty()) {
             throw new InvalidCredentialsException();
         }
@@ -35,7 +41,11 @@ public class LoginService {
         if (!encoder.matches(password, user.get().passwordHash())) {
             throw new InvalidCredentialsException();
         }
-        return tokens.issue(user.get().id(), user.get().role());
+        AccessToken access = tokens.issue(user.get().id(), user.get().role());
+        return new AuthTokens(
+                access.value(),
+                access.expiresInSec(),
+                refreshTokens.issueForLogin(user.get().id()));
     }
 
     private String dummyHash() {

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.teamerum.api.auth.service.EmailAlreadyExistsException;
 import org.teamerum.api.auth.service.InvalidCredentialsException;
+import org.teamerum.api.auth.service.InvalidRefreshTokenException;
 import org.teamerum.api.auth.service.InvalidRequestException;
 import org.teamerum.api.auth.service.InvalidTokenException;
 
@@ -40,6 +41,11 @@ class AuthExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ErrorResponse> handle(InvalidCredentialsException e) {
         return response(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", e.getMessage(), null);
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    ResponseEntity<ErrorResponse> handle(InvalidRefreshTokenException e) {
+        return response(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", e.getMessage(), null);
     }
 
     @ExceptionHandler(InvalidTokenException.class)
