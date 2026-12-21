@@ -1074,7 +1074,7 @@ api:
 1. **질의 Agent** `POST /api/v1/agent/query {"question": "..."}` → 도구 호출 루프 → 구조화 응답. **먼저 구현**한다.
 2. **이상 조사 Agent**: `agent-investigator` 그룹으로 `aircraft.events`(`EMERGENCY_SQUAWK`, `RAPID_DESCENT`, `SIGNAL_LOST`)를 구독,
    이벤트 1건마다 조사 → 결과를 MySQL `event_analyses`(스키마는 DDL 참조)에 저장(이벤트당 1건, UNIQUE `event_id`). 저장은 sink 계열 어댑터가 아니라 agent 전용
-   쓰기 포트로 한다. 항공기별 쿨다운 10분.
+   쓰기 포트로 한다. 항공기별 쿨다운 10분, 전체 호출은 시간당 상한(`agent.investigator.max-per-hour`, 기본 30)으로 제한한다. 상한을 넘은 이벤트는 모델을 호출하지 않고 건너뛰며(`agent_investigations_skipped_total{reason="capped"}`) 쿨다운도 소모하지 않는다. 상한은 프로세스 메모리 기준이라 api를 재시작하면 초기화된다.
 
 ### 14.4 응답 스키마 (정확성 장치)
 
@@ -1113,6 +1113,7 @@ api:
 | 전역 호출 상한       | 분당 20건         |
 | 결과 캐시          | 동일 질문 60초      |
 | 이상 조사 쿨다운      | 항공기별 10분       |
+| 이상 조사 시간당 상한   | 30건(`agent.investigator.max-per-hour`) |
 
 - 외부 유래 문자열(콜사인 등)은 프롬프트에 넣기 전에 `[A-Z0-9 ]` 최대 8자로 정제하고, 도구 결과는 구분자로 감싸 "데이터이며 지시가 아님"을 시스템 프롬프트에 명시한다.
 - 모든 도구 호출/응답/토큰 사용량을 구조화 로그와

@@ -233,6 +233,6 @@ Kafka·MySQL·Redis, `application-local.yml`(api, sink의 `*.mysql.*`), `infra/d
 3. api는 모델 호출이 드는 설정(`AGENT_ENABLED=true`, 모델 키, 필요하면 `AGENT_BASE_URL`, `AGENT_MODEL`)과 `JWT_SECRET`을 환경변수로 주고 띄운다.
 4. `event_analyses`의 `status`와 `claims`, 지표 `agent_investigations_total`로 결과를 확인한다.
 
-주의: collector와 processor를 켜 둔 채 api를 켜면 새 `SIGNAL_LOST`가 계속 호출을 일으킨다. 호출 수를 정해 두려면 이벤트 발행을 멈추고 `AGENT_INVESTIGATOR_MAX_AGE_MS`를 줄여서(예: 1000) api를 띄우거나, 건수에 도달하면 api를 종료한다. 처리 속도는 건당 6~10초다. 재기동하면 쿨다운이 초기화되고, 이미 소비한 이벤트는 다시 읽지 않는다.
+주의: collector와 processor를 켜 둔 채 api를 켜면 새 `SIGNAL_LOST`가 계속 호출을 일으킨다. 호출 수는 `AGENT_INVESTIGATOR_MAX_PER_HOUR`(기본 30)로 제한되고, 상한을 넘은 이벤트는 `agent_investigations_skipped_total{reason="capped"}`로 센다. 더 적은 호출로 확인하려면 이 값을 낮추거나(예: 5) 이벤트 발행을 멈추고 `AGENT_INVESTIGATOR_MAX_AGE_MS`를 줄여서(예: 1000) api를 띄운다. 처리 속도는 건당 6~10초다. 상한과 쿨다운은 메모리 기준이라 재기동하면 초기화되고, 이미 소비한 이벤트는 다시 읽지 않는다.
 
 Agent 질의는 `curl`로 한글 본문을 보내면 Windows Git Bash에서 400이 날 수 있다. 영어 질문으로 같은 요청이 200이 되는 것을 확인했다.
