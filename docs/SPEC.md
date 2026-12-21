@@ -35,6 +35,7 @@
 | 2.11 | 2026-12-19 | 복원할 수 없는 Redis 상태의 처리(D29), WebSocket 허용 출처와 느린 클라이언트 판정(D30), 프론트를 `scope1090-fe`로 변경(D31). 2, 3, 9.5.1, 9.5.2, 9.5.3, 9.5.4, 10, 13장 반영 |
 | 2.12 | 2026-12-19 | 항적 조회의 기본 시각·빈 결과·구간 분리(D32), 검색(D33), 이벤트 조회(D34), 공항 교통 현황(D35), PartitionManager 규칙과 메트릭(D36), api 지표 이름과 종단 지연 기록 범위(D37). 9.4.3, 9.4.4, 9.5.2, 11장 반영 |
 | 2.13 | 2026-12-20 | 오염 주입 판정 기준(중복 기대값 보정, 허용 오차, 기준 실행 2회 이상)과 주입 점의 집계 규칙(D38). 8.2, 9.2.3, 12장, 13장 P3 반영 |
+| 2.14 | 2026-12-21 | P6 인증 첫 구현: 저장소는 MyBatis와 스키마 접두사 사용, 오류 코드 `INVALID_CREDENTIALS`·`UNAUTHORIZED`·`EMAIL_ALREADY_EXISTS`, 비밀번호 72바이트 상한. 9.5.2, 15장 반영 |
 
 ---
 
@@ -727,7 +728,9 @@ return 1
 | HTTP | code                                |
 |------|-------------------------------------|
 | 400  | `INVALID_PARAMETER`, `INVALID_BBOX` |
+| 401  | `INVALID_CREDENTIALS`, `UNAUTHORIZED` |
 | 404  | `NOT_FOUND`                         |
+| 409  | `EMAIL_ALREADY_EXISTS` (P6)         |
 | 503  | `NOT_READY`, `UPSTREAM_UNAVAILABLE` |
 | 429  | `RATE_LIMITED` (P5 이후)              |
 | 500  | `INTERNAL_ERROR`                    |
@@ -1125,12 +1128,12 @@ api:
 
 P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 할당이다.
 
-- 의존성 추가: Spring Security 6, `spring-boot-starter-data-jpa`(또는 JDBC), Bucket4j(레이트 리밋). DB는 기존 MySQL의 `scope1090_auth`
-  스키마(D5). 별도 DB 서버를 추가하지 않는다. auth 코드는 레이어드(controller→service→repository, D9).
+- 의존성 추가: Spring Security 6, Bucket4j(레이트 리밋). DB는 기존 MySQL의 `scope1090_auth`
+  스키마(D5)이고, 저장소는 api 모듈이 이미 쓰는 MyBatis로 구현해 별도 DataSource 없이 SQL에서 `scope1090_auth.` 스키마를 붙여 접근한다. JWT는 `spring-security-oauth2-jose`(Nimbus)로 서명·검증한다. 별도 DB 서버를 추가하지 않는다. auth 코드는 레이어드(controller→service→repository, D9).
 - 테이블 `users`, `refresh_tokens`, `agent_usage` — 정의는 `infra/mysql/init/01_schema.sql`(시각은 BIGINT epoch ms, 재사용
   탐지용 `family_id`). 사용자별 Agent 일일 한도의 "하루" 경계는 **KST**(D12).
-- 비밀번호: BCrypt(strength 12) 또는 Argon2. 정책: 최소 10자.
-- 토큰: **액세스 JWT 15분**(서명 비밀키는 환경변수 `JWT_SECRET`), **리프레시 토큰 7일**(DB에는 **해시만** 저장, 사용 시 **회전**, 로그아웃/재사용 감지 시 폐기).
+- 비밀번호: BCrypt(strength 12) 또는 Argon2. 정책: 최소 10자, 최대 72바이트(BCrypt 한계). 이메일은 앞뒤 공백을 제거하고 소문자로 저장한다.
+- 토큰: **액세스 JWT 15분**(HS256, 서명 비밀키는 환경변수 `JWT_SECRET`, 32바이트 이상), **리프레시 토큰 7일**(DB에는 **해시만** 저장, 사용 시 **회전**, 로그아웃/재사용 감지 시 폐기).
 
 | 엔드포인트                       | 설명                                                             |
 |-----------------------------|----------------------------------------------------------------|
@@ -1140,6 +1143,7 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 | `POST /api/v1/auth/logout`  | 리프레시 토큰 폐기                                                     |
 | `GET /api/v1/me`            | 내 정보                                                           |
 
+- 오류 응답은 9.5.2와 같은 형식이다. 이미 가입된 이메일은 409 `EMAIL_ALREADY_EXISTS`, 로그인 실패는 401 `INVALID_CREDENTIALS`, 토큰이 없거나 변조·만료됐거나 사용자가 삭제된 `/me` 요청은 401 `UNAUTHORIZED`다.
 - 로그인 실패 메시지는 **계정 존재 여부를 구분하지 않는다**(`INVALID_CREDENTIALS`). 로그인 레이트 리밋: IP+이메일 기준 분당 5회.
 - 접근 정책: 지도 데이터 REST/WebSocket은 공개 읽기(설정으로 인증 필수 전환 가능), **Agent 엔드포인트는 USER 이상**, 내부 상태 조회는 ADMIN. 사용자별 Agent 일일 할당량(기본
   50회).
