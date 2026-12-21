@@ -182,8 +182,8 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/me               
 
 - 같은 이메일로 다시 가입하면 409 `EMAIL_ALREADY_EXISTS`, 10자 미만 비밀번호는 400 `INVALID_PARAMETER`(`details.param=password`)다.
 - 계정이 없든 비밀번호가 틀리든 로그인 실패는 401 `INVALID_CREDENTIALS`로 같다.
-- `JWT_SECRET` 없이 `Authorization: Bearer` 헤더를 보내면 500이다. 헤더가 없는 요청은 영향이 없다.
-- 현재 `/api/v1/me`를 제외한 모든 엔드포인트는 인증 없이 열려 있다.
+- `JWT_SECRET`이 없거나 32바이트 미만이면 api가 기동하지 않는다. 오류 메시지에 비밀키 값은 나오지 않는다.
+- 접근 정책은 아래 "역할별 접근" 섹션을 본다.
 
 ## 토큰 갱신과 로그아웃
 
@@ -201,3 +201,25 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/auth/logo
 - 갱신할 때마다 리프레시 토큰이 바뀐다. 이전 토큰은 한 번만 쓸 수 있다.
 - 없는 토큰, 만료, 폐기, 재사용은 모두 같은 401 `INVALID_REFRESH_TOKEN` 응답이다.
 - 로그아웃은 없는 토큰이어도 204다. 같은 로그인 세션의 토큰만 폐기되고 다른 기기의 세션은 유지된다.
+
+## 역할별 접근
+
+ADMIN 계정은 가입 API로 만들 수 없다. 가입한 뒤 DB에서 역할을 직접 바꾼다.
+
+```bash
+mysql -u scope1090 -p -e "UPDATE scope1090_auth.users SET role='ADMIN' WHERE email='a@example.com'"
+```
+
+역할은 액세스 토큰에 들어 있어서 바꾼 뒤 다시 로그인하거나 토큰을 갱신해야 반영된다.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/status                                  # 401
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/status -H "Authorization: Bearer <USER access_token>"   # 403 FORBIDDEN
+curl -s localhost:8080/api/v1/status -H "Authorization: Bearer <ADMIN access_token>"                   # 200
+curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/agent/query -H 'Content-Type: application/json' -d '{}'   # 401
+curl -s -o /dev/null -w '%{http_code}\n' "localhost:8080/api/v1/aircraft/search?q=kal"                 # 공개(401/403이 아님)
+```
+
+- 지도 REST를 로그인 사용자에게만 열려면 `auth.map-public=false`로 실행한다(`--auth.map-public=false`). 이때 익명 요청은 401이다.
+- WebSocket(`/ws/aircraft`)은 `auth.map-public`과 무관하게 항상 연결된다.
+- 정의되지 않은 경로는 404 대신 익명이면 401, 로그인했으면 403이다.
