@@ -30,7 +30,10 @@ class SecurityConfig {
     private static final String ADMIN = "ADMIN";
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenService tokens) {
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtTokenService tokens,
+            @Value("${auth.map-public:true}") boolean mapPublic) {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -54,28 +57,28 @@ class SecurityConfig {
                                                 response,
                                                 HttpServletResponse.SC_FORBIDDEN,
                                                 FORBIDDEN_BODY)))
-                .authorizeHttpRequests(a ->
-                        a.requestMatchers(
-                                        "/api/v1/auth/**",
-                                        "/actuator/**",
-                                        "/v3/api-docs/**",
-                                        "/swagger-ui/**",
-                                        "/error",
-                                        "/ws/aircraft")
-                                .permitAll()
-                                .requestMatchers(
-                                        "/api/v1/aircraft/**",
-                                        "/api/v1/airports/**",
-                                        "/api/v1/events")
-                                .permitAll()
-                                .requestMatchers("/api/v1/status")
-                                .hasRole(ADMIN)
-                                .requestMatchers("/api/v1/agent/**")
-                                .hasAnyRole(USER, ADMIN)
-                                .requestMatchers("/api/v1/me")
-                                .authenticated()
-                                .anyRequest()
-                                .denyAll())
+                .authorizeHttpRequests(a -> {
+                    a.requestMatchers(
+                                    "/api/v1/auth/**",
+                                    "/actuator/**",
+                                    "/v3/api-docs/**",
+                                    "/swagger-ui/**",
+                                    "/error",
+                                    "/ws/aircraft")
+                            .permitAll();
+                    var map =
+                            a.requestMatchers(
+                                    "/api/v1/aircraft/**", "/api/v1/airports/**", "/api/v1/events");
+                    if (mapPublic) {
+                        map.permitAll();
+                    } else {
+                        map.hasAnyRole(USER, ADMIN);
+                    }
+                    a.requestMatchers("/api/v1/status").hasRole(ADMIN);
+                    a.requestMatchers("/api/v1/agent/**").hasAnyRole(USER, ADMIN);
+                    a.requestMatchers("/api/v1/me").authenticated();
+                    a.anyRequest().denyAll();
+                })
                 .build();
     }
 
