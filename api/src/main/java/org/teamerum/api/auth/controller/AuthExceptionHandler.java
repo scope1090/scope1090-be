@@ -11,6 +11,7 @@ import org.teamerum.api.auth.service.InvalidCredentialsException;
 import org.teamerum.api.auth.service.InvalidRefreshTokenException;
 import org.teamerum.api.auth.service.InvalidRequestException;
 import org.teamerum.api.auth.service.InvalidTokenException;
+import org.teamerum.api.auth.service.LoginRateLimitedException;
 
 @RestControllerAdvice(assignableTypes = {AuthController.class, MeController.class})
 class AuthExceptionHandler {
@@ -41,6 +42,11 @@ class AuthExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ErrorResponse> handle(InvalidCredentialsException e) {
         return response(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", e.getMessage(), null);
+    }
+
+    @ExceptionHandler(LoginRateLimitedException.class)
+    ResponseEntity<ErrorResponse> handle(LoginRateLimitedException e) {
+        return response(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", e.getMessage(), null);
     }
 
     @ExceptionHandler(InvalidRefreshTokenException.class)
