@@ -257,9 +257,9 @@
   (1) `PATCH /api/v1/me`는 `display_name`만 수정한다. 앞뒤 공백을 제거하고 1~50자를 검증하며, 가입과 같은 검증 규칙을 쓴다. 이메일과 역할은 수정할 수 없고 요청에 있어도 반영하지 않는다.
   (2) 탈퇴는 `users` 행을 삭제하는 방식이다. `refresh_tokens`, `agent_usage`는 기존 `ON DELETE CASCADE`로 함께 지워진다. 탈퇴 유예·복구는 범위에 넣지 않는다.
   (3) `DELETE /api/v1/me`는 본문 `{password}`로 비밀번호를 다시 받고, 로그인과 같은 `PasswordEncoder.matches`로 확인한다. 성공하면 204, 비밀번호가 틀리면 401 `INVALID_CREDENTIALS`, 토큰 문제는 401 `UNAUTHORIZED`다.
-  (4) `DELETE`에도 로그인과 같은 레이트 리밋을 적용한다. 레이트 리밋은 #169에서 먼저 구현하고 #167이 그 뒤에 적용한다.
+  (4) `DELETE`에도 로그인 시도 제한(SPEC 15장, `LoginAttemptLimiter`)을 같은 키 규칙으로 적용한다. 키는 접속 IP와 인증된 사용자의 이메일 조합이다.
   (5) 요청 형식은 `DELETE` + 본문으로 한다. 배포 환경에서 프록시가 본문을 버리면 `POST /api/v1/me/withdraw`로 바꾸는 것을 다시 검토한다(API 계약 변경이므로 이슈 댓글로 합의).
 - **이유**: 삭제는 스키마 변경 없이 CASCADE로 끝나고, 탈퇴 뒤 같은 이메일로 재가입할 수 있다. 복구는 이번 범위에서 만들지 않으므로 상태 컬럼과 차단 코드를 추가하는 비활성화의 이점이 작다. 비밀번호 재입력이 없으면 액세스 토큰만 가진 쪽이 계정을 영구 삭제할 수 있다.
-- **검토한 대안**: 비활성화(복구 가능하나 `users` 상태 컬럼, 로그인·`/me` 차단, 재가입 시 이메일 유니크 충돌 처리가 필요), 비밀번호 재입력 없음(구현은 단순하나 토큰 탈취 시 삭제를 막지 못함), 레이트 리밋 없이 진행(빠르나 `DELETE`로 비밀번호를 무제한 추측할 수 있음), `POST /api/v1/me/withdraw`(프록시 문제는 피하나 경로가 `/me`와 달라지고 계약이 바뀜).
+- **검토한 대안**: 비활성화(복구 가능하나 `users` 상태 컬럼, 로그인·`/me` 차단, 재가입 시 이메일 유니크 충돌 처리가 필요), 비밀번호 재입력 없음(구현은 단순하나 토큰 탈취 시 삭제를 막지 못함), 시도 제한 없이 진행(빠르나 `DELETE`로 비밀번호를 무제한 추측할 수 있음), `POST /api/v1/me/withdraw`(프록시 문제는 피하나 경로가 `/me`와 달라지고 계약이 바뀜).
 - **알려진 한계**: 삭제는 되돌릴 수 없다. 액세스 토큰 검증 필터(`JwtAuthenticationFilter`)는 서명과 만료만 확인하고 DB를 보지 않으므로, 탈퇴한 사용자의 액세스 토큰은 `/me` 외 경로에서 만료(최대 15분)까지 통과한다. 프록시가 `DELETE` 본문을 버리는지는 배포 구조에서 아직 확인하지 않았다.
-- **영향**: api(`auth` controller·service·repository, `UserMapper.xml`), docs(SPEC 15장 엔드포인트 표, `verify-api.md`). 계약 변경은 API 추가 2건이며(`PATCH`, `DELETE /api/v1/me`) `common/model`, 토픽, 스키마 변경은 없다. 레이트 리밋은 #169.
+- **영향**: api(`auth` controller·service·repository, `UserMapper.xml`), docs(SPEC 15장 엔드포인트 표, `verify-api.md`). 계약 변경은 API 추가 2건이며(`PATCH`, `DELETE /api/v1/me`) `common/model`, 토픽, 스키마 변경은 없다.
