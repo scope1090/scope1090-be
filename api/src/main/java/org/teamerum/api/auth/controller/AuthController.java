@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.teamerum.api.auth.service.AccessToken;
+import org.teamerum.api.auth.service.LoginService;
 import org.teamerum.api.auth.service.SignupService;
 import org.teamerum.api.auth.service.UserInfo;
 
@@ -14,9 +16,11 @@ import org.teamerum.api.auth.service.UserInfo;
 class AuthController {
 
     private final SignupService signupService;
+    private final LoginService loginService;
 
-    AuthController(SignupService signupService) {
+    AuthController(SignupService signupService, LoginService loginService) {
         this.signupService = signupService;
+        this.loginService = loginService;
     }
 
     @PostMapping("/signup")
@@ -24,6 +28,16 @@ class AuthController {
     UserInfo signup(@RequestBody SignupRequest request) {
         return signupService.signup(request.email(), request.password(), request.displayName());
     }
+
+    @PostMapping("/login")
+    LoginResponse login(@RequestBody LoginRequest request) {
+        AccessToken token = loginService.login(request.email(), request.password());
+        return new LoginResponse(token.value(), token.expiresInSec());
+    }
+
+    record LoginRequest(String email, String password) {}
+
+    record LoginResponse(String accessToken, long expiresIn) {}
 
     record SignupRequest(String email, String password, String displayName) {}
 }

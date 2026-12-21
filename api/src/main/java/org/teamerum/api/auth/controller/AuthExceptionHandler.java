@@ -7,9 +7,11 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.teamerum.api.auth.service.EmailAlreadyExistsException;
+import org.teamerum.api.auth.service.InvalidCredentialsException;
 import org.teamerum.api.auth.service.InvalidRequestException;
+import org.teamerum.api.auth.service.InvalidTokenException;
 
-@RestControllerAdvice(assignableTypes = AuthController.class)
+@RestControllerAdvice(assignableTypes = {AuthController.class, MeController.class})
 class AuthExceptionHandler {
 
     @ExceptionHandler(InvalidRequestException.class)
@@ -33,6 +35,16 @@ class AuthExceptionHandler {
     @ExceptionHandler(EmailAlreadyExistsException.class)
     ResponseEntity<ErrorResponse> handle(EmailAlreadyExistsException e) {
         return response(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", e.getMessage(), null);
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ResponseEntity<ErrorResponse> handle(InvalidCredentialsException e) {
+        return response(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", e.getMessage(), null);
+    }
+
+    @ExceptionHandler(InvalidTokenException.class)
+    ResponseEntity<ErrorResponse> handle(InvalidTokenException e) {
+        return response(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "authentication required", null);
     }
 
     private static ResponseEntity<ErrorResponse> response(
