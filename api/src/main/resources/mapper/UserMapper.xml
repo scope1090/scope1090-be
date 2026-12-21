@@ -18,4 +18,15 @@
         FROM scope1090_auth.users
         WHERE id = #{id}
     </select>
+
+    <update id="updateDisplayName">
+        UPDATE scope1090_auth.users
+        SET display_name = #{displayName}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM scope1090_auth.users
+        WHERE id = #{id}
+    </delete>
 </mapper>

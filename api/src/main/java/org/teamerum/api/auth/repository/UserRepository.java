@@ -30,4 +30,12 @@ public class UserRepository {
     public Optional<UserRow> findById(long id) {
         return Optional.ofNullable(mapper.findById(id));
     }
+
+    public boolean updateDisplayName(long id, String displayName) {
+        return mapper.updateDisplayName(id, displayName) == 1;
+    }
+
+    public boolean deleteById(long id) {
+        return mapper.deleteById(id) == 1;
+    }
 }
