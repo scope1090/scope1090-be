@@ -224,6 +224,22 @@ curl -s -o /dev/null -w '%{http_code}\n' "localhost:8080/api/v1/aircraft/search?
 - WebSocket(`/ws/aircraft`)은 `auth.map-public`과 무관하게 항상 연결된다.
 - 정의되지 않은 경로는 404 대신 익명이면 401, 로그인했으면 403이다.
 
+## Agent 일일 한도 확인
+
+`agent_usage`는 `scope1090_auth` 스키마에 있다. 한도를 낮춰 실행하면 빠르게 확인할 수 있다(`--agent.daily-limit-per-user=2`). 같은 질문은 60초 동안 캐시되고 일일 횟수를 쓰지 않으므로 질문을 바꿔 가며 호출한다.
+
+```bash
+for q in 하나 둘 셋; do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/agent/query \
+    -H "Authorization: Bearer <USER access_token>" -H 'Content-Type: application/json' \
+    -d "{\"question\":\"$q\"}"
+done   # 200, 200, 429 RATE_LIMITED
+mysql -u scope1090 -p -e "SELECT * FROM scope1090_auth.agent_usage"   # call_count = 2
+```
+
+- 이 확인은 모델을 실제로 호출하므로 크레딧이 든다.
+- 다른 계정의 토큰으로 같은 호출을 하면 계정별로 따로 센다.
+
 ## 이상 조사 종단 확인
 
 Kafka·MySQL·Redis, `application-local.yml`(api, sink의 `*.mysql.*`), `infra/data/airports.csv`(`bash tools/fetch-static.sh`)가 필요하다. 호스트 3306을 이미 쓰는 로컬 MySQL 서비스가 있으면 Docker의 MySQL이 시작되지 않으니 먼저 중지한다.
