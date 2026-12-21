@@ -16,4 +16,8 @@ public interface UserMapper {
     UserRow findByEmail(@Param("email") String email);
 
     UserRow findById(@Param("id") long id);
+
+    int updateDisplayName(@Param("id") long id, @Param("displayName") String displayName);
+
+    int deleteById(@Param("id") long id);
 }

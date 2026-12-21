@@ -100,4 +100,35 @@ class UserRepositoryIT {
         assertThatThrownBy(() -> repository.insert("A@Example.com", "hash-2", "둘째", "USER", 2_000L))
                 .isInstanceOf(DuplicateEmailException.class);
     }
+
+    @Test
+    void 표시_이름만_바꾸고_다른_필드는_그대로_둔다() {
+        var saved = repository.insert("a@example.com", "hash-1", "정소현", "USER", 1_000L);
+
+        assertThat(repository.updateDisplayName(saved.id(), "새 이름")).isTrue();
+
+        var updated = repository.findById(saved.id()).orElseThrow();
+        assertThat(updated.displayName()).isEqualTo("새 이름");
+        assertThat(updated.email()).isEqualTo("a@example.com");
+        assertThat(updated.passwordHash()).isEqualTo("hash-1");
+        assertThat(updated.role()).isEqualTo("USER");
+        assertThat(updated.createdMs()).isEqualTo(1_000L);
+    }
+
+    @Test
+    void 없는_사용자의_수정과_삭제는_false다() {
+        assertThat(repository.updateDisplayName(999_999L, "이름")).isFalse();
+        assertThat(repository.deleteById(999_999L)).isFalse();
+    }
+
+    @Test
+    void 삭제한_사용자는_조회되지_않고_같은_이메일로_다시_저장할_수_있다() {
+        var saved = repository.insert("a@example.com", "hash-1", "정소현", "USER", 1_000L);
+
+        assertThat(repository.deleteById(saved.id())).isTrue();
+
+        assertThat(repository.findById(saved.id())).isEmpty();
+        assertThat(repository.insert("a@example.com", "hash-2", "다시", "USER", 2_000L).id())
+                .isNotEqualTo(saved.id());
+    }
 }

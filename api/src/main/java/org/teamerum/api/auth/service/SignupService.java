@@ -16,7 +16,6 @@ public class SignupService {
     static final int MIN_PASSWORD_LENGTH = 10;
     static final int MAX_PASSWORD_BYTES = 72;
     static final int MAX_EMAIL_LENGTH = 254;
-    static final int MAX_DISPLAY_NAME_LENGTH = 50;
     private static final String ROLE_USER = "USER";
     private static final Pattern EMAIL =
             Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$");
@@ -34,7 +33,7 @@ public class SignupService {
     public UserInfo signup(String email, String password, String displayName) {
         String normalizedEmail = normalizeEmail(email);
         validatePassword(password);
-        String name = normalizeDisplayName(displayName);
+        String name = DisplayNameRule.normalize(displayName);
         try {
             UserRow saved =
                     users.insert(
@@ -72,18 +71,5 @@ public class SignupService {
             throw new InvalidRequestException(
                     "password", "password must be at most " + MAX_PASSWORD_BYTES + " bytes");
         }
-    }
-
-    private static String normalizeDisplayName(String displayName) {
-        if (displayName == null || displayName.isBlank()) {
-            throw new InvalidRequestException("display_name", "display_name is required");
-        }
-        String name = displayName.strip();
-        if (name.length() > MAX_DISPLAY_NAME_LENGTH) {
-            throw new InvalidRequestException(
-                    "display_name",
-                    "display_name must be at most " + MAX_DISPLAY_NAME_LENGTH + " characters");
-        }
-        return name;
     }
 }
