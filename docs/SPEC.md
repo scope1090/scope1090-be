@@ -40,6 +40,7 @@
 | 2.16 | 2026-12-21 | P6 역할별 접근 정책: 지도 REST는 기본 공개(`auth.map-public`으로 USER 이상 전환), Agent는 USER 이상, `/status`는 ADMIN, 정의되지 않은 경로는 기본 거부. 오류 코드 `FORBIDDEN`(403). `JWT_SECRET`이 없거나 32바이트 미만이면 기동 실패. 9.5.2, 15장 반영 |
 | 2.17 | 2026-12-21 | 이상 조사 Agent의 시간당 전체 호출 상한(`agent.investigator.max-per-hour`, 기본 30)과 `capped` 건너뜀 지표. 14.3, 14.5 반영 |
 | 2.18 | 2026-12-21 | 사용자별 Agent 일일 호출 한도(`agent.daily-limit-per-user`, 기본 50)와 `daily_limited` 지표. 14.1, 14.5, 15 반영 |
+| 2.19 | 2026-12-21 | 로그인 시도 횟수 제한: 접속 IP와 정규화한 이메일 조합마다 분당 5회(`auth.login-limit-per-minute`), 초과 시 429 `RATE_LIMITED`. 9.5.2, 15장 반영 |
 
 ---
 
@@ -737,7 +738,7 @@ return 1
 | 404  | `NOT_FOUND`                         |
 | 409  | `EMAIL_ALREADY_EXISTS` (P6)         |
 | 503  | `NOT_READY`, `UPSTREAM_UNAVAILABLE` |
-| 429  | `RATE_LIMITED` (P5 이후)              |
+| 429  | `RATE_LIMITED` (Agent 호출 한도, 로그인 시도 한도)  |
 | 500  | `INTERNAL_ERROR`                    |
 
 **1) `GET /api/v1/aircraft`** 영역 내 현재 항공기
@@ -1153,7 +1154,8 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 
 - 오류 응답은 9.5.2와 같은 형식이다. 이미 가입된 이메일은 409 `EMAIL_ALREADY_EXISTS`, 로그인 실패는 401 `INVALID_CREDENTIALS`, 토큰이 없거나 변조·만료됐거나 사용자가 삭제된 `/me` 요청은 401 `UNAUTHORIZED`다.
 - 리프레시 토큰이 없거나 만료·폐기·재사용된 경우는 모두 같은 401 `INVALID_REFRESH_TOKEN`이다. 이미 사용된 토큰을 다시 보내거나 같은 토큰으로 동시에 갱신해 선점에 실패하면 같은 가족의 모든 토큰을 폐기한다. 로그아웃해도 이미 발급된 액세스 토큰은 만료(최대 15분)까지 유효하다.
-- 로그인 실패 메시지는 **계정 존재 여부를 구분하지 않는다**(`INVALID_CREDENTIALS`). 로그인 레이트 리밋: IP+이메일 기준 분당 5회.
+- 로그인 실패 메시지는 **계정 존재 여부를 구분하지 않는다**(`INVALID_CREDENTIALS`).
+- 로그인 시도는 요청의 접속 IP(`getRemoteAddr()`, `X-Forwarded-For`는 신뢰하지 않음)와 정규화한 이메일(앞뒤 공백 제거, 소문자) 조합마다 분당 5회(`auth.login-limit-per-minute`)로 제한한다. 성공과 실패를 구분하지 않고 시도 전체를 세며, 한도를 넘으면 비밀번호를 확인하지 않고 429 `RATE_LIMITED`(메시지 `too many login attempts`)를 돌려준다. 상태는 메모리에만 있어 재시작하면 초기화되고 인스턴스 간에 공유하지 않는다. 키는 최대 10,000개이며, 가득 차면 1분 이상 지난 키를 정리하고 그래도 가득 차 있으면 새 키의 시도는 거절한다.
 - 접근 정책(역할은 액세스 토큰의 `role` 클레임, 역할을 바꾸면 다음 토큰 갱신부터 적용):
 
   | 경로 | 익명 | USER | ADMIN |

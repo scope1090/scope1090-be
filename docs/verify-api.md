@@ -182,6 +182,15 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/me               
 
 - 같은 이메일로 다시 가입하면 409 `EMAIL_ALREADY_EXISTS`, 10자 미만 비밀번호는 400 `INVALID_PARAMETER`(`details.param=password`)다.
 - 계정이 없든 비밀번호가 틀리든 로그인 실패는 401 `INVALID_CREDENTIALS`로 같다.
+- 같은 IP와 이메일로 로그인을 한도(기본 분당 5회)보다 많이 시도하면 올바른 비밀번호도 429 `RATE_LIMITED`다. 한도를 낮춰 확인하려면 `--auth.login-limit-per-minute=3`으로 실행한다.
+
+```bash
+for i in 1 2 3 4; do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+    -d '{"email":"a@example.com","password":"wrong-password-1"}'
+done   # 401, 401, 401, 429
+```
+
 - `JWT_SECRET`이 없거나 32바이트 미만이면 api가 기동하지 않는다. 오류 메시지에 비밀키 값은 나오지 않는다.
 - 접근 정책은 아래 "역할별 접근" 섹션을 본다.
 
