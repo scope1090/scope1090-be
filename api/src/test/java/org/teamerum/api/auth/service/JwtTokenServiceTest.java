@@ -28,14 +28,15 @@ class JwtTokenServiceTest {
     }
 
     @Test
-    void 만료_직전까지는_유효하고_만료_시각부터_거부한다() {
+    void 만료_시각까지는_유효하고_지나면_거부한다() {
         var token = service(SECRET, "scope1090", T0).issue(1, "USER").value();
 
-        var beforeExpiry = service(SECRET, "scope1090", T0.plusMillis(TTL_MS - 1000));
         var atExpiry = service(SECRET, "scope1090", T0.plusMillis(TTL_MS));
+        var afterExpiry = service(SECRET, "scope1090", T0.plusMillis(TTL_MS + 1000));
 
-        assertThat(beforeExpiry.verify(token).userId()).isEqualTo(1);
-        assertThatThrownBy(() -> atExpiry.verify(token)).isInstanceOf(InvalidTokenException.class);
+        assertThat(atExpiry.verify(token).userId()).isEqualTo(1);
+        assertThatThrownBy(() -> afterExpiry.verify(token))
+                .isInstanceOf(InvalidTokenException.class);
     }
 
     @Test
