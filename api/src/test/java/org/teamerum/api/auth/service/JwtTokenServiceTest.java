@@ -61,8 +61,11 @@ class JwtTokenServiceTest {
     @Test
     void 서명을_바꾼_토큰은_거부한다() {
         var token = service(SECRET, "scope1090", T0).issue(1, "USER").value();
-        char last = token.charAt(token.length() - 1);
-        String broken = token.substring(0, token.length() - 1) + (last == 'A' ? 'B' : 'A');
+        int signatureStart = token.lastIndexOf('.') + 1;
+        String broken =
+                token.substring(0, signatureStart)
+                        + (token.charAt(signatureStart) == 'A' ? 'B' : 'A')
+                        + token.substring(signatureStart + 1);
 
         assertThatThrownBy(() -> service(SECRET, "scope1090", T0).verify(broken))
                 .isInstanceOf(InvalidTokenException.class);
