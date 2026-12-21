@@ -35,6 +35,14 @@ class ApiException extends RuntimeException {
                 HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "too many agent requests", null);
     }
 
+    static ApiException dailyLimitExceeded() {
+        return new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "RATE_LIMITED",
+                "daily agent request limit exceeded",
+                null);
+    }
+
     static ApiException notReady() {
         return new ApiException(
                 HttpStatus.SERVICE_UNAVAILABLE, "NOT_READY", "index warming up", null);

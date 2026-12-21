@@ -29,6 +29,7 @@ import org.teamerum.api.agent.tool.TrackTools;
 import org.teamerum.api.agent.validate.DefaultAnswerChecker;
 import org.teamerum.api.airport.AirportDirectory;
 import org.teamerum.api.live.LiveIndex;
+import org.teamerum.api.port.AgentQuota;
 import org.teamerum.api.port.AircraftReader;
 import org.teamerum.api.port.EventReader;
 import org.teamerum.api.port.TrackReader;
@@ -151,7 +152,11 @@ public class AgentConfig {
             AgentRunner runner,
             SlidingWindowLimiter limiter,
             QuestionCache cache,
-            AgentMetrics metrics) {
-        return new AgentService(runner, limiter, cache, metrics);
+            AgentMetrics metrics,
+            AgentQuota quota,
+            Clock clock,
+            @Value("${agent.daily-limit-per-user:50}") int dailyLimitPerUser) {
+        return new AgentService(
+                runner, limiter, cache, metrics, quota, clock, dailyLimitPerUser);
     }
 }

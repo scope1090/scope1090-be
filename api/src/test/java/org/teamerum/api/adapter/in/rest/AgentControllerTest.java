@@ -17,13 +17,17 @@ import org.teamerum.api.agent.run.AgentOutcome;
 import org.teamerum.api.agent.run.AgentOutcome.Status;
 import org.teamerum.api.agent.run.AgentRunner;
 import org.teamerum.api.agent.run.AgentService;
+import org.teamerum.api.agent.run.InMemoryAgentQuota;
 import org.teamerum.api.agent.run.QuestionCache;
 import org.teamerum.api.agent.run.SlidingWindowLimiter;
 import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.api.agent.validate.AgentAnswer;
+import org.teamerum.api.auth.service.VerifiedToken;
 
 class AgentControllerTest {
+
+    private static final VerifiedToken USER = new VerifiedToken(7L, "USER");
 
     private final List<String> asked = new ArrayList<>();
     private Status nextStatus = Status.COMPLETED;
@@ -39,13 +43,20 @@ class AgentControllerTest {
             };
 
     private AgentController controller(int limitPerMinute) {
+        return controller(limitPerMinute, 1_000);
+    }
+
+    private AgentController controller(int limitPerMinute, int dailyLimit) {
         Clock clock = Clock.systemUTC();
         return new AgentController(
                 new AgentService(
                         runner,
                         new SlidingWindowLimiter(clock, limitPerMinute, 60_000),
                         new QuestionCache(clock, 60_000, 100),
-                        new AgentMetrics(new SimpleMeterRegistry())));
+                        new AgentMetrics(new SimpleMeterRegistry()),
+                        new InMemoryAgentQuota(),
+                        clock,
+                        dailyLimit));
     }
 
     private static AgentController.QueryRequest request(String question) {
@@ -54,7 +65,7 @@ class AgentControllerTest {
 
     @Test
     void 정상_질문은_답변과_토큰_사용량을_돌려준다() {
-        var response = controller(20).query(request("지금 RKSI 근처 항공기는?"));
+        var response = controller(20).query(USER, request("지금 RKSI 근처 항공기는?"));
 
         assertThat(response.status()).isEqualTo("completed");
         assertThat(response.answer()).isEqualTo("답변");
@@ -73,7 +84,7 @@ class AgentControllerTest {
                                 Map.of("airport", "RKSI"),
                                 ToolResult.noData("call_1", "조건에 맞는 이벤트가 없습니다")));
 
-        var response = controller(20).query(request("질문"));
+        var response = controller(20).query(USER, request("질문"));
 
         assertThat(response.toolCalls()).hasSize(1);
         assertThat(response.toolCalls().get(0).callId()).isEqualTo("call_1");
@@ -91,7 +102,7 @@ class AgentControllerTest {
                         "데이터는 3초 전 기준",
                         List.of("call_1"));
 
-        var response = controller(20).query(request("질문"));
+        var response = controller(20).query(USER, request("질문"));
 
         assertThat(response.claims()).hasSize(1);
         assertThat(response.claims().get(0).field()).isEqualTo("alt_baro_ft");
@@ -105,7 +116,7 @@ class AgentControllerTest {
     void 검증된_답변이_없으면_claims는_비어_있고_나머지는_생략된다() {
         nextStatus = Status.UNVERIFIED;
 
-        var response = controller(20).query(request("질문"));
+        var response = controller(20).query(USER, request("질문"));
 
         assertThat(response.claims()).isEmpty();
         assertThat(response.factsAsOfStreamMs()).isNull();
@@ -117,7 +128,7 @@ class AgentControllerTest {
         nextStatus = Status.UNVERIFIED;
         nextText = "확인 불가: 도구 결과로 검증되지 않아 답변을 제공할 수 없습니다.";
 
-        var response = controller(20).query(request("질문"));
+        var response = controller(20).query(USER, request("질문"));
 
         assertThat(response.status()).isEqualTo("unverified");
         assertThat(response.answer()).startsWith("확인 불가");
@@ -126,9 +137,9 @@ class AgentControllerTest {
     @Test
     void 같은_질문을_다시_하면_cached가_true다() {
         var controller = controller(20);
-        controller.query(request("질문"));
+        controller.query(USER, request("질문"));
 
-        var response = controller.query(request("질문"));
+        var response = controller.query(USER, request("질문"));
 
         assertThat(response.cached()).isTrue();
         assertThat(asked).containsExactly("질문");
@@ -136,7 +147,7 @@ class AgentControllerTest {
 
     @Test
     void 질문_앞뒤_공백은_제거해서_전달한다() {
-        controller(20).query(request("  질문  "));
+        controller(20).query(USER, request("  질문  "));
 
         assertThat(asked).containsExactly("질문");
     }
@@ -146,7 +157,7 @@ class AgentControllerTest {
         nextStatus = Status.TIMEOUT;
         nextText = "";
 
-        var response = controller(20).query(request("질문"));
+        var response = controller(20).query(USER, request("질문"));
 
         assertThat(response.status()).isEqualTo("timeout");
         assertThat(response.answer()).isEmpty();
@@ -158,7 +169,7 @@ class AgentControllerTest {
 
         for (var invalid :
                 new AgentController.QueryRequest[] {null, request(null), request("   ")}) {
-            assertThatThrownBy(() -> controller.query(invalid))
+            assertThatThrownBy(() -> controller.query(USER, invalid))
                     .isInstanceOfSatisfying(
                             ApiException.class,
                             e -> {
@@ -174,8 +185,8 @@ class AgentControllerTest {
     void 질문이_500자를_넘으면_400이고_500자는_허용한다() {
         var controller = controller(20);
 
-        assertThat(controller.query(request("가".repeat(500))).status()).isEqualTo("completed");
-        assertThatThrownBy(() -> controller.query(request("나".repeat(501))))
+        assertThat(controller.query(USER, request("가".repeat(500))).status()).isEqualTo("completed");
+        assertThatThrownBy(() -> controller.query(USER, request("나".repeat(501))))
                 .isInstanceOfSatisfying(
                         ApiException.class,
                         e -> assertThat(e.status()).isEqualTo(HttpStatus.BAD_REQUEST));
@@ -184,15 +195,31 @@ class AgentControllerTest {
     @Test
     void 호출_한도를_넘으면_429_RATE_LIMITED다() {
         var controller = controller(1);
-        controller.query(request("질문1"));
+        controller.query(USER, request("질문1"));
 
-        assertThatThrownBy(() -> controller.query(request("질문2")))
+        assertThatThrownBy(() -> controller.query(USER, request("질문2")))
                 .isInstanceOfSatisfying(
                         ApiException.class,
                         e -> {
                             assertThat(e.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
                             assertThat(e.code()).isEqualTo("RATE_LIMITED");
                         });
+    }
+
+    @Test
+    void 일일_한도를_넘으면_429_RATE_LIMITED이고_메시지로_구분한다() {
+        var controller = controller(20, 1);
+        controller.query(USER, request("질문1"));
+
+        assertThatThrownBy(() -> controller.query(USER, request("질문2")))
+                .isInstanceOfSatisfying(
+                        ApiException.class,
+                        e -> {
+                            assertThat(e.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+                            assertThat(e.code()).isEqualTo("RATE_LIMITED");
+                            assertThat(e.getMessage()).contains("daily");
+                        });
+        assertThat(asked).containsExactly("질문1");
     }
 
     @Test
