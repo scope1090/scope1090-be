@@ -163,3 +163,24 @@ curl -s "localhost:8080/api/v1/airports/RKSI/traffic?window_min=0"   # 400, deta
 - `aircraft`는 공항 중심 반경 `api.geofence.enter-km`(15) 안의 현재 항공기로, 가까운 순이다. 고도는 보지 않는다.
 - `events`는 `stream_now_ms - window_min` 이후의 `TAKEOFF`, `LANDING`이고 최신순이다. 종류마다 최대 1000건까지 조회한다.
 - `counts`는 구역 내 항공기 수와 창 안의 이륙, 착륙 건수다. 준비 전에는 503 `NOT_READY`다.
+
+## 회원가입과 로그인
+
+`scope1090_auth.users` 테이블이 있어야 하고(`infra/mysql/init/01_schema.sql`), `application-local.yml`의 `api.mysql.*`는 항적 확인과 같다. 토큰 서명 키는 환경변수 `JWT_SECRET`(32바이트 이상)으로 준다.
+
+```bash
+read -rs JWT_SECRET && export JWT_SECRET
+java -jar api/build/libs/api-0.0.1-SNAPSHOT.jar
+
+curl -s -X POST localhost:8080/api/v1/auth/signup -H 'Content-Type: application/json' \
+  -d '{"email":"a@example.com","password":"correct-horse-1","display_name":"이름"}'   # 201
+curl -s -X POST localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"a@example.com","password":"correct-horse-1"}'                          # access_token, expires_in=900
+curl -s localhost:8080/api/v1/me -H "Authorization: Bearer <access_token>"             # 내 정보
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/me                       # 401 UNAUTHORIZED
+```
+
+- 같은 이메일로 다시 가입하면 409 `EMAIL_ALREADY_EXISTS`, 10자 미만 비밀번호는 400 `INVALID_PARAMETER`(`details.param=password`)다.
+- 계정이 없든 비밀번호가 틀리든 로그인 실패는 401 `INVALID_CREDENTIALS`로 같다.
+- `JWT_SECRET` 없이 `Authorization: Bearer` 헤더를 보내면 500이다. 헤더가 없는 요청은 영향이 없다.
+- 현재 `/api/v1/me`를 제외한 모든 엔드포인트는 인증 없이 열려 있다.
