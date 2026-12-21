@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.teamerum.api.auth.repository.AgentUsageMapper">
+
+    <insert id="insertIfAbsent">
+        INSERT IGNORE INTO scope1090_auth.agent_usage (user_id, usage_day, call_count)
+        VALUES (#{userId}, #{day}, 0)
+    </insert>
+
+    <update id="increment">
+        UPDATE scope1090_auth.agent_usage
+        SET call_count = call_count + 1
+        WHERE user_id = #{userId}
+          AND usage_day = #{day}
+          AND call_count &lt; #{limit}
+    </update>
+
+    <update id="decrement">
+        UPDATE scope1090_auth.agent_usage
+        SET call_count = call_count - 1
+        WHERE user_id = #{userId}
+          AND usage_day = #{day}
+          AND call_count &gt; 0
+    </update>
+
+</mapper>
