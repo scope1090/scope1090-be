@@ -56,6 +56,7 @@ class AuthLoginIT {
         registry.add("api.mysql.password", MYSQL::getPassword);
         registry.add("auth.jwt-secret", () -> SECRET);
         registry.add("auth.bcrypt-strength", () -> "4");
+        registry.add("auth.login-limit-per-minute", () -> "1000");
     }
 
     @LocalServerPort int port;
