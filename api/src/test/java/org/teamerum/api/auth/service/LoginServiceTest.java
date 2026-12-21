@@ -37,16 +37,9 @@ class LoginServiceTest {
     @BeforeEach
     void setUp() {
         users = mock(UserRepository.class);
+        String hash = encoder.encode(PASSWORD);
         when(users.findByEmail("a@example.com"))
-                .thenReturn(
-                        Optional.of(
-                                new UserRow(
-                                        7,
-                                        "a@example.com",
-                                        encoder.encode(PASSWORD),
-                                        "이름",
-                                        "USER",
-                                        1L)));
+                .thenReturn(Optional.of(new UserRow(7, "a@example.com", hash, "이름", "USER", 1L)));
         when(users.findByEmail("none@example.com")).thenReturn(Optional.empty());
         service = new LoginService(users, encoder, tokens);
     }
