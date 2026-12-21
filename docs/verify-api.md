@@ -223,3 +223,16 @@ curl -s -o /dev/null -w '%{http_code}\n' "localhost:8080/api/v1/aircraft/search?
 - 지도 REST를 로그인 사용자에게만 열려면 `auth.map-public=false`로 실행한다(`--auth.map-public=false`). 이때 익명 요청은 401이다.
 - WebSocket(`/ws/aircraft`)은 `auth.map-public`과 무관하게 항상 연결된다.
 - 정의되지 않은 경로는 404 대신 익명이면 401, 로그인했으면 403이다.
+
+## 이상 조사 종단 확인
+
+Kafka·MySQL·Redis, `application-local.yml`(api, sink의 `*.mysql.*`), `infra/data/airports.csv`(`bash tools/fetch-static.sh`)가 필요하다. 호스트 3306을 이미 쓰는 로컬 MySQL 서비스가 있으면 Docker의 MySQL이 시작되지 않으니 먼저 중지한다.
+
+1. `docker compose --env-file ../.env up -d kafka redis mysql`과 `bash scripts/create-topics.sh`를 실행한다.
+2. processor, sink, collector를 순서대로 띄워 수 분 이상 항적을 쌓는다. `SIGNAL_LOST`는 마지막 수신 후 5분이 지나야 생긴다.
+3. api는 모델 호출이 드는 설정(`AGENT_ENABLED=true`, 모델 키, 필요하면 `AGENT_BASE_URL`, `AGENT_MODEL`)과 `JWT_SECRET`을 환경변수로 주고 띄운다.
+4. `event_analyses`의 `status`와 `claims`, 지표 `agent_investigations_total`로 결과를 확인한다.
+
+주의: collector와 processor를 켜 둔 채 api를 켜면 새 `SIGNAL_LOST`가 계속 호출을 일으킨다. 호출 수를 정해 두려면 이벤트 발행을 멈추고 `AGENT_INVESTIGATOR_MAX_AGE_MS`를 줄여서(예: 1000) api를 띄우거나, 건수에 도달하면 api를 종료한다. 처리 속도는 건당 6~10초다. 재기동하면 쿨다운이 초기화되고, 이미 소비한 이벤트는 다시 읽지 않는다.
+
+Agent 질의는 `curl`로 한글 본문을 보내면 Windows Git Bash에서 400이 날 수 있다. 영어 질문으로 같은 요청이 200이 되는 것을 확인했다.
