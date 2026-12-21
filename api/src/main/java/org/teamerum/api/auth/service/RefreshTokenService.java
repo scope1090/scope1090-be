@@ -49,7 +49,7 @@ public class RefreshTokenService {
         long now = clock.millis();
         String hash = hash(rawToken.strip());
         RefreshTokenRow row =
-                tokens.findByHash(hash).orElseThrow(InvalidRefreshTokenException::new);
+                tokens.findByHashForUpdate(hash).orElseThrow(InvalidRefreshTokenException::new);
         if (row.revokedMs() != null || row.expiresMs() <= now) {
             throw new InvalidRefreshTokenException();
         }

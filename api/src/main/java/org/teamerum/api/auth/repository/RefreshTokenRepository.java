@@ -21,6 +21,10 @@ public class RefreshTokenRepository {
         return Optional.ofNullable(mapper.findByHash(tokenHash));
     }
 
+    public Optional<RefreshTokenRow> findByHashForUpdate(String tokenHash) {
+        return Optional.ofNullable(mapper.findByHashForUpdate(tokenHash));
+    }
+
     public boolean consume(String tokenHash, long nowMs) {
         return mapper.markUsed(tokenHash, nowMs) == 1;
     }
