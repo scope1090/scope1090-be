@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,8 +28,6 @@ import org.testcontainers.utility.MountableFile;
 class AuthLoginLimitIT {
 
     private static final String SECRET = "integration-secret-integration-secret-12";
-    private static final String SIGNUP =
-            "{\"email\":\"a@example.com\",\"password\":\"correct-horse-1\",\"display_name\":\"정소현\"}";
 
     @Container
     static final MySQLContainer MYSQL =
@@ -58,19 +57,26 @@ class AuthLoginLimitIT {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
 
+    String email;
+
     @BeforeEach
     void seed() throws Exception {
         jdbc.execute("DELETE FROM scope1090_auth.users");
-        assertThat(post("/api/v1/auth/signup", SIGNUP).statusCode()).isEqualTo(201);
+        email = "user-" + UUID.randomUUID() + "@example.com";
+        var signup =
+                "{\"email\":\""
+                        + email
+                        + "\",\"password\":\"correct-horse-1\",\"display_name\":\"정소현\"}";
+        assertThat(post("/api/v1/auth/signup", signup).statusCode()).isEqualTo(201);
     }
 
     @Test
     void 같은_이메일로_한도를_넘기면_올바른_비밀번호도_429_RATE_LIMITED다() throws Exception {
         for (int i = 0; i < 3; i++) {
-            assertThat(login("a@example.com", "wrong-password-1").statusCode()).isEqualTo(401);
+            assertThat(login(email, "wrong-password-1").statusCode()).isEqualTo(401);
         }
 
-        var blocked = login("a@example.com", "correct-horse-1");
+        var blocked = login(email, "correct-horse-1");
 
         assertThat(blocked.statusCode()).isEqualTo(429);
         var error = Json.mapper().readTree(blocked.body()).get("error");
@@ -80,25 +86,25 @@ class AuthLoginLimitIT {
 
     @Test
     void 대소문자만_다른_이메일도_같은_한도로_센다() throws Exception {
-        login("a@example.com", "wrong-password-1");
-        login("A@example.com", "wrong-password-1");
-        login(" a@EXAMPLE.com ", "wrong-password-1");
+        login(email, "wrong-password-1");
+        login(email.toUpperCase(), "wrong-password-1");
+        login(" " + email + " ", "wrong-password-1");
 
-        assertThat(login("a@example.com", "correct-horse-1").statusCode()).isEqualTo(429);
+        assertThat(login(email, "correct-horse-1").statusCode()).isEqualTo(429);
     }
 
     @Test
     void 다른_이메일은_영향을_받지_않는다() throws Exception {
         for (int i = 0; i < 4; i++) {
-            login("a@example.com", "wrong-password-1");
+            login(email, "wrong-password-1");
         }
 
-        assertThat(login("other@example.com", "wrong-password-1").statusCode()).isEqualTo(401);
+        assertThat(login("other-" + email, "wrong-password-1").statusCode()).isEqualTo(401);
     }
 
     @Test
     void 한도_안의_정상_로그인은_성공한다() throws Exception {
-        assertThat(login("a@example.com", "correct-horse-1").statusCode()).isEqualTo(200);
+        assertThat(login(email, "correct-horse-1").statusCode()).isEqualTo(200);
     }
 
     private HttpResponse<String> login(String email, String password) throws Exception {
