@@ -101,16 +101,18 @@ class JwtTokenServiceTest {
     }
 
     @Test
-    void 비밀키가_비어_있거나_짧으면_사용_시점에_실패한다() {
-        assertThatThrownBy(() -> service("", "scope1090", T0).issue(1, "USER"))
+    void 비밀키가_비어_있거나_짧으면_생성_시점에_실패한다() {
+        assertThatThrownBy(() -> service("", "scope1090", T0))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> service("short", "scope1090", T0).issue(1, "USER"))
+        assertThatThrownBy(() -> service(null, "scope1090", T0))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service("short", "scope1090", T0))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void 비밀키_오류_메시지에_비밀키_값이_들어가지_않는다() {
-        assertThatThrownBy(() -> service("short", "scope1090", T0).issue(1, "USER"))
+        assertThatThrownBy(() -> service("short", "scope1090", T0))
                 .hasMessageNotContaining("short");
     }
 
