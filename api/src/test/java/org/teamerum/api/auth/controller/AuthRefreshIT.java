@@ -233,9 +233,14 @@ class AuthRefreshIT {
             responses.add(future.get());
         }
 
+        var statuses =
+                responses.stream()
+                        .map(r -> r.statusCode() + (r.statusCode() == 401 ? "" : " " + r.body()))
+                        .toList();
         var succeeded = responses.stream().filter(r -> r.statusCode() == 200).toList();
-        assertThat(succeeded).hasSize(1);
+        assertThat(succeeded).as("응답 상태: %s", statuses).hasSize(1);
         assertThat(responses.stream().filter(r -> r.statusCode() == 401).count())
+                .as("응답 상태: %s", statuses)
                 .isEqualTo(requests - 1);
         String winnerNext =
                 Json.mapper().readTree(succeeded.get(0).body()).get("refresh_token").asText();
