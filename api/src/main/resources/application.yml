@@ -61,6 +61,10 @@ agent:
     max-age-ms: 600000
     save-attempts: 3
     save-retry-delay-ms: 2000
+auth:
+  jwt-secret: ${JWT_SECRET:}
+  issuer: scope1090
+  access-ttl-ms: 900000
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   configuration:
