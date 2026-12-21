@@ -41,7 +41,8 @@ class SecurityConfig {
                             response.setHeader("WWW-Authenticate", "Bearer");
                             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-                            response.getWriter().write(UNAUTHORIZED_BODY);
+                            response.getOutputStream()
+                                    .write(UNAUTHORIZED_BODY.getBytes(StandardCharsets.UTF_8));
                         }))
                 .authorizeHttpRequests(a ->
                         a.requestMatchers("/api/v1/me").authenticated().anyRequest().permitAll())
