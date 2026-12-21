@@ -211,6 +211,27 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/auth/logo
 - 없는 토큰, 만료, 폐기, 재사용은 모두 같은 401 `INVALID_REFRESH_TOKEN` 응답이다.
 - 로그아웃은 없는 토큰이어도 204다. 같은 로그인 세션의 토큰만 폐기되고 다른 기기의 세션은 유지된다.
 
+## 회원 정보 수정과 탈퇴
+
+로그인해서 받은 `access_token`을 쓴다.
+
+```bash
+curl -s -X PATCH localhost:8080/api/v1/me -H "Authorization: Bearer <access_token>" \
+  -H 'Content-Type: application/json' -d '{"display_name":"새 이름"}'      # 200, display_name이 바뀐 사용자 객체
+curl -s -o /dev/null -w '%{http_code}\n' -X PATCH localhost:8080/api/v1/me -H "Authorization: Bearer <access_token>" \
+  -H 'Content-Type: application/json' -d '{"display_name":"   "}'         # 400 INVALID_PARAMETER (details.param=display_name)
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE localhost:8080/api/v1/me -H "Authorization: Bearer <access_token>" \
+  -H 'Content-Type: application/json' -d '{"password":"wrong-password-1"}'   # 401 INVALID_CREDENTIALS
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE localhost:8080/api/v1/me -H "Authorization: Bearer <access_token>" \
+  -H 'Content-Type: application/json' -d '{"password":"correct-horse-1"}'    # 204
+mysql -u scope1090 -p -e "SELECT COUNT(*) FROM scope1090_auth.users WHERE email='a@example.com'"   # 0
+```
+
+- 요청에 `email`이나 `role`을 넣어도 반영되지 않는다. 응답과 DB의 값이 그대로다.
+- 탈퇴하면 `refresh_tokens`, `agent_usage`도 함께 지워진다.
+- 탈퇴한 뒤에는 같은 이메일 로그인 401 `INVALID_CREDENTIALS`, 이전 리프레시 토큰 401 `INVALID_REFRESH_TOKEN`, 이전 액세스 토큰으로 `/me` 401 `UNAUTHORIZED`이고, 같은 이메일로 다시 가입하면 201이다.
+- 탈퇴 요청은 로그인과 같은 시도 제한(같은 IP와 이메일, 기본 분당 5회)에 들어간다. 한도를 넘으면 올바른 비밀번호도 429 `RATE_LIMITED`이고 계정은 남는다. 한도를 낮춰 확인하려면 `--auth.login-limit-per-minute=3`으로 실행한다. 탈퇴 시도가 같은 한도를 쓰므로 같은 IP에서 그 이메일로 로그인하는 것도 1분간 429가 된다.
+
 ## 역할별 접근
 
 ADMIN 계정은 가입 API로 만들 수 없다. 가입한 뒤 DB에서 역할을 직접 바꾼다.
