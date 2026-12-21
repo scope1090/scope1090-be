@@ -41,6 +41,7 @@
 | 2.17 | 2026-12-21 | 이상 조사 Agent의 시간당 전체 호출 상한(`agent.investigator.max-per-hour`, 기본 30)과 `capped` 건너뜀 지표. 14.3, 14.5 반영 |
 | 2.18 | 2026-12-21 | 사용자별 Agent 일일 호출 한도(`agent.daily-limit-per-user`, 기본 50)와 `daily_limited` 지표. 14.1, 14.5, 15 반영 |
 | 2.19 | 2026-12-21 | 로그인 시도 횟수 제한: 접속 IP와 정규화한 이메일 조합마다 분당 5회(`auth.login-limit-per-minute`), 초과 시 429 `RATE_LIMITED`. 9.5.2, 15장 반영 |
+| 2.20 | 2026-12-22 | 회원 정보 수정(`PATCH /api/v1/me`)과 회원 탈퇴(`DELETE /api/v1/me`): 탈퇴는 `users` 행 삭제, 비밀번호 재입력, 로그인과 같은 시도 제한 적용(D39). 9.5.2, 15장 반영 |
 
 ---
 
@@ -738,7 +739,7 @@ return 1
 | 404  | `NOT_FOUND`                         |
 | 409  | `EMAIL_ALREADY_EXISTS` (P6)         |
 | 503  | `NOT_READY`, `UPSTREAM_UNAVAILABLE` |
-| 429  | `RATE_LIMITED` (Agent 호출 한도, 로그인 시도 한도)  |
+| 429  | `RATE_LIMITED` (Agent 호출 한도, 로그인·탈퇴 시도 한도)  |
 | 500  | `INTERNAL_ERROR`                    |
 
 **1) `GET /api/v1/aircraft`** 영역 내 현재 항공기
@@ -1151,11 +1152,16 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 | `POST /api/v1/auth/refresh` | `{refresh_token}` → `{access_token,refresh_token,expires_in}`(회전) |
 | `POST /api/v1/auth/logout`  | `{refresh_token}` → 204. 토큰이 속한 로그인 세션(가족) 전체 폐기 |
 | `GET /api/v1/me`            | 내 정보                                                           |
+| `PATCH /api/v1/me`          | `{display_name}` → 200, `GET /api/v1/me`와 같은 사용자 객체          |
+| `DELETE /api/v1/me`         | `{password}` → 204. 사용자 계정 삭제                              |
 
 - 오류 응답은 9.5.2와 같은 형식이다. 이미 가입된 이메일은 409 `EMAIL_ALREADY_EXISTS`, 로그인 실패는 401 `INVALID_CREDENTIALS`, 토큰이 없거나 변조·만료됐거나 사용자가 삭제된 `/me` 요청은 401 `UNAUTHORIZED`다.
 - 리프레시 토큰이 없거나 만료·폐기·재사용된 경우는 모두 같은 401 `INVALID_REFRESH_TOKEN`이다. 이미 사용된 토큰을 다시 보내거나 같은 토큰으로 동시에 갱신해 선점에 실패하면 같은 가족의 모든 토큰을 폐기한다. 로그아웃해도 이미 발급된 액세스 토큰은 만료(최대 15분)까지 유효하다.
 - 로그인 실패 메시지는 **계정 존재 여부를 구분하지 않는다**(`INVALID_CREDENTIALS`).
 - 로그인 시도는 요청의 접속 IP(`getRemoteAddr()`, `X-Forwarded-For`는 신뢰하지 않음)와 정규화한 이메일(앞뒤 공백 제거, 소문자) 조합마다 분당 5회(`auth.login-limit-per-minute`)로 제한한다. 성공과 실패를 구분하지 않고 시도 전체를 세며, 한도를 넘으면 비밀번호를 확인하지 않고 429 `RATE_LIMITED`(메시지 `too many login attempts`)를 돌려준다. 상태는 메모리에만 있어 재시작하면 초기화되고 인스턴스 간에 공유하지 않는다. 키는 최대 10,000개이며, 가득 차면 1분 이상 지난 키를 정리하고 그래도 가득 차 있으면 새 키의 시도는 거절한다.
+- `PATCH /api/v1/me`는 `display_name`만 수정한다. 앞뒤 공백을 제거하고 1~50자를 검증하며(가입과 같은 규칙) 잘못되면 400 `INVALID_PARAMETER`(`details.param=display_name`)다. 이메일과 역할은 수정할 수 없고 요청에 있어도 반영하지 않는다.
+- `DELETE /api/v1/me`는 `{password}`를 로그인과 같은 방식으로 확인하고 `users` 행을 삭제해 204를 돌려준다. `refresh_tokens`, `agent_usage`는 `ON DELETE CASCADE`로 함께 지워지며 복구할 수 없다. 비밀번호가 틀리거나 없으면 401 `INVALID_CREDENTIALS`다. 비밀번호를 확인하기 전에 로그인과 같은 시도 제한(접속 IP와 인증된 사용자의 이메일 조합, 로그인과 같은 한도를 공유)으로 센다. 한도를 넘으면 비밀번호를 확인하지 않고 429 `RATE_LIMITED`다.
+- 탈퇴한 뒤 같은 이메일로 다시 가입할 수 있다. 이전 리프레시 토큰은 401 `INVALID_REFRESH_TOKEN`, 이전 액세스 토큰으로 `/me`를 부르면 401 `UNAUTHORIZED`다. 액세스 토큰 검증은 DB를 보지 않으므로 `/me` 외 경로에서는 만료(최대 15분)까지 통과한다.
 - 접근 정책(역할은 액세스 토큰의 `role` 클레임, 역할을 바꾸면 다음 토큰 갱신부터 적용):
 
   | 경로 | 익명 | USER | ADMIN |
@@ -1169,7 +1175,7 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
   `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket 인증은 아래 별도 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량은 기본 50회이고(`agent.daily-limit-per-user`), 14.5의 규칙으로 센다.
 - WebSocket 인증: 연결 후 첫 메시지 `{"type":"auth","token":"..."}` (URL 쿼리에 토큰을 넣지 않는다). 미인증 상태에서는 공개 데이터 구독만 허용.
 - 보안 기본: CORS 허용 오리진 설정, HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지.
-- 테스트: 가입/로그인/갱신/로그아웃 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.
+- 테스트: 가입/로그인/갱신/로그아웃/수정/탈퇴 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.
 - `index.html`에 로그인 폼을 추가하는 것은 생성 도구로 처리한다(수작업 최소화).
 
 ---
