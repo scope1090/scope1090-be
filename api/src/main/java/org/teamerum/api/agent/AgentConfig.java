@@ -156,7 +156,6 @@ public class AgentConfig {
             AgentQuota quota,
             Clock clock,
             @Value("${agent.daily-limit-per-user:50}") int dailyLimitPerUser) {
-        return new AgentService(
-                runner, limiter, cache, metrics, quota, clock, dailyLimitPerUser);
+        return new AgentService(runner, limiter, cache, metrics, quota, clock, dailyLimitPerUser);
     }
 }

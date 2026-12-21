@@ -185,7 +185,8 @@ class AgentControllerTest {
     void 질문이_500자를_넘으면_400이고_500자는_허용한다() {
         var controller = controller(20);
 
-        assertThat(controller.query(USER, request("가".repeat(500))).status()).isEqualTo("completed");
+        assertThat(controller.query(USER, request("가".repeat(500))).status())
+                .isEqualTo("completed");
         assertThatThrownBy(() -> controller.query(USER, request("나".repeat(501))))
                 .isInstanceOfSatisfying(
                         ApiException.class,
