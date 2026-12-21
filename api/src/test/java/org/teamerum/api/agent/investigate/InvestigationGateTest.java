@@ -5,18 +5,23 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.teamerum.api.agent.investigate.InvestigationGate.Decision;
+import org.teamerum.api.agent.run.SlidingWindowLimiter;
 
 class InvestigationGateTest {
 
     private static final long NOW = 1_800_000_000_000L;
     private static final long TEN_MIN = 600_000L;
+    private static final long ONE_HOUR = 3_600_000L;
 
-    private final Clock clock = Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC);
+    private final MutableClock clock = new MutableClock(NOW);
     private final InvestigationCooldown cooldown = new InvestigationCooldown(clock, TEN_MIN, 100);
-    private final InvestigationGate gate = new InvestigationGate(clock, TEN_MIN, cooldown);
+    private final InvestigationGate gate =
+            new InvestigationGate(
+                    clock, TEN_MIN, cooldown, new SlidingWindowLimiter(clock, 1_000, ONE_HOUR));
 
     @Test
     void 지원하는_최근_이벤트는_조사한다() {
@@ -62,6 +67,98 @@ class InvestigationGateTest {
     @Test
     void 최대_나이는_양수여야_한다() {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new InvestigationGate(clock, 0, cooldown));
+                .isThrownBy(() ->
+                        new InvestigationGate(
+                                clock, 0, cooldown, new SlidingWindowLimiter(clock, 1, ONE_HOUR)));
+    }
+
+    @Test
+    void 시간당_상한을_넘으면_조사하지_않는다() {
+        InvestigationGate capped = cappedGate(2);
+
+        assertThat(capped.check("SIGNAL_LOST", "71be01", NOW)).isEqualTo(Decision.PROCEED);
+        assertThat(capped.check("SIGNAL_LOST", "71be02", NOW)).isEqualTo(Decision.PROCEED);
+        assertThat(capped.check("SIGNAL_LOST", "71be03", NOW)).isEqualTo(Decision.CAPPED);
+    }
+
+    @Test
+    void 상한은_한_시간이_지나면_다시_열린다() {
+        InvestigationGate capped = cappedGate(1);
+        capped.check("SIGNAL_LOST", "71be01", NOW);
+        assertThat(capped.check("SIGNAL_LOST", "71be02", NOW)).isEqualTo(Decision.CAPPED);
+
+        clock.advance(ONE_HOUR);
+
+        assertThat(capped.check("SIGNAL_LOST", "71be02", NOW + ONE_HOUR))
+                .isEqualTo(Decision.PROCEED);
+    }
+
+    @Test
+    void 상한으로_건너뛴_이벤트는_쿨다운을_쓰지_않는다() {
+        InvestigationGate capped = cappedGate(1);
+        capped.check("SIGNAL_LOST", "71be01", NOW);
+        assertThat(capped.check("SIGNAL_LOST", "71be02", NOW)).isEqualTo(Decision.CAPPED);
+
+        clock.advance(ONE_HOUR);
+
+        assertThat(capped.check("SIGNAL_LOST", "71be02", NOW + ONE_HOUR))
+                .isEqualTo(Decision.PROCEED);
+        assertThat(capped.check("SIGNAL_LOST", "71be02", NOW + ONE_HOUR))
+                .isEqualTo(Decision.COOLDOWN);
+    }
+
+    @Test
+    void 쿨다운으로_건너뛴_이벤트는_상한을_쓰지_않는다() {
+        InvestigationGate capped = cappedGate(2);
+        capped.check("SIGNAL_LOST", "71be01", NOW);
+        assertThat(capped.check("SIGNAL_LOST", "71be01", NOW)).isEqualTo(Decision.COOLDOWN);
+        assertThat(capped.check("SIGNAL_LOST", "71be01", NOW)).isEqualTo(Decision.COOLDOWN);
+
+        assertThat(capped.check("SIGNAL_LOST", "71be02", NOW)).isEqualTo(Decision.PROCEED);
+    }
+
+    @Test
+    void 지원하지_않거나_오래된_이벤트는_상한을_쓰지_않는다() {
+        InvestigationGate capped = cappedGate(1);
+        capped.check("TAKEOFF", "71be01", NOW);
+        capped.check("SIGNAL_LOST", "71be01", NOW - TEN_MIN - 1);
+
+        assertThat(capped.check("SIGNAL_LOST", "71be01", NOW)).isEqualTo(Decision.PROCEED);
+    }
+
+    private InvestigationGate cappedGate(int limit) {
+        return new InvestigationGate(
+                clock,
+                TEN_MIN,
+                new InvestigationCooldown(clock, TEN_MIN, 100),
+                new SlidingWindowLimiter(clock, limit, ONE_HOUR));
+    }
+
+    private static final class MutableClock extends Clock {
+
+        private long nowMs;
+
+        MutableClock(long nowMs) {
+            this.nowMs = nowMs;
+        }
+
+        void advance(long ms) {
+            nowMs += ms;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return Instant.ofEpochMilli(nowMs);
+        }
     }
 }

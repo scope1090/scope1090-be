@@ -121,8 +121,10 @@ public class AgentConfig {
     InvestigationGate investigationGate(
             Clock clock,
             InvestigationCooldown cooldown,
-            @Value("${agent.investigator.max-age-ms:600000}") long maxAgeMs) {
-        return new InvestigationGate(clock, maxAgeMs, cooldown);
+            @Value("${agent.investigator.max-age-ms:600000}") long maxAgeMs,
+            @Value("${agent.investigator.max-per-hour:30}") int maxPerHour) {
+        return new InvestigationGate(
+                clock, maxAgeMs, cooldown, new SlidingWindowLimiter(clock, maxPerHour, 3_600_000L));
     }
 
     @Bean

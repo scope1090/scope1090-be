@@ -29,6 +29,7 @@ import org.teamerum.api.agent.run.AgentMetrics;
 import org.teamerum.api.agent.run.AgentOutcome;
 import org.teamerum.api.agent.run.AgentOutcome.Status;
 import org.teamerum.api.agent.run.AgentRunner;
+import org.teamerum.api.agent.run.SlidingWindowLimiter;
 import org.teamerum.api.agent.tool.ToolCallRecord;
 import org.teamerum.api.agent.tool.ToolResult;
 import org.teamerum.api.agent.validate.AgentAnswer;
@@ -83,7 +84,10 @@ class InvestigationListenerTest {
                 };
         InvestigationGate gate =
                 new InvestigationGate(
-                        CLOCK, TEN_MIN, new InvestigationCooldown(CLOCK, TEN_MIN, 100));
+                        CLOCK,
+                        TEN_MIN,
+                        new InvestigationCooldown(CLOCK, TEN_MIN, 100),
+                        new SlidingWindowLimiter(CLOCK, 1_000, 3_600_000L));
         return new InvestigationListener(
                 investigator, writer, gate, new AgentMetrics(meters), 3, 0);
     }
