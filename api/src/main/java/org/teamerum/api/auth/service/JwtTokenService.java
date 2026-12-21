@@ -29,21 +29,20 @@ public class JwtTokenService {
     private static final int MIN_SECRET_BYTES = 32;
     private static final String ROLE_CLAIM = "role";
 
-    private final String secret;
     private final String issuer;
     private final Duration accessTtl;
     private final Clock clock;
-    private Codec codec;
+    private final Codec codec;
 
     public JwtTokenService(
             @Value("${auth.jwt-secret:}") String secret,
             @Value("${auth.issuer:scope1090}") String issuer,
             @Value("${auth.access-ttl-ms:900000}") long accessTtlMs,
             Clock clock) {
-        this.secret = secret;
         this.issuer = issuer;
         this.accessTtl = Duration.ofMillis(accessTtlMs);
         this.clock = clock;
+        this.codec = buildCodec(secret);
     }
 
     public AccessToken issue(long userId, String role) {
@@ -58,12 +57,11 @@ public class JwtTokenService {
                         .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         String token =
-                codec().encoder().encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+                codec.encoder().encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
         return new AccessToken(token, accessTtl.toSeconds());
     }
 
     public VerifiedToken verify(String token) {
-        Codec codec = codec();
         try {
             Jwt jwt = codec.decoder().decode(token);
             String role = jwt.getClaimAsString(ROLE_CLAIM);
@@ -76,15 +74,8 @@ public class JwtTokenService {
         }
     }
 
-    private synchronized Codec codec() {
-        if (codec == null) {
-            codec = buildCodec();
-        }
-        return codec;
-    }
-
-    private Codec buildCodec() {
-        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+    private Codec buildCodec(String secret) {
+        byte[] bytes = secret == null ? new byte[0] : secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < MIN_SECRET_BYTES) {
             throw new IllegalStateException(
                     "JWT_SECRET(auth.jwt-secret)은 " + MIN_SECRET_BYTES + "바이트 이상이어야 합니다");

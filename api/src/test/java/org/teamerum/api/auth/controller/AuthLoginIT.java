@@ -149,7 +149,7 @@ class AuthLoginIT {
 
     @Test
     void 공개_엔드포인트는_잘못된_토큰이_있어도_막히지_않는다() throws Exception {
-        var response = send("GET", "/api/v1/status", null, "Bearer garbage");
+        var response = send("GET", "/api/v1/aircraft/search?q=a", null, "Bearer garbage");
 
         assertThat(response.statusCode()).isNotIn(401, 403);
     }

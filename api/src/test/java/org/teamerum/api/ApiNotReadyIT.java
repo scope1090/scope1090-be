@@ -7,9 +7,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
+import org.teamerum.api.auth.service.JwtTokenService;
 import org.teamerum.common.Json;
 
 @SpringBootTest(
@@ -19,6 +21,8 @@ import org.teamerum.common.Json;
 class ApiNotReadyIT {
 
     @LocalServerPort int port;
+
+    @Autowired JwtTokenService tokens;
 
     @Test
     void 상태_토픽을_읽기_전에는_readiness가_DOWN이고_status는_준비_전으로_응답한다() throws Exception {
@@ -47,7 +51,9 @@ class ApiNotReadyIT {
 
     private HttpResponse<String> get(HttpClient client, String path) throws Exception {
         return client.send(
-                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                        .header("Authorization", "Bearer " + tokens.issue(1, "ADMIN").value())
+                        .build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 }

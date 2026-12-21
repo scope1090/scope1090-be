@@ -17,11 +17,13 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.teamerum.api.auth.service.JwtTokenService;
 import org.teamerum.common.Json;
 import org.teamerum.common.model.Topics;
 import org.testcontainers.junit.jupiter.Container;
@@ -50,6 +52,8 @@ class ApiStateIT {
     }
 
     @LocalServerPort int port;
+
+    @Autowired JwtTokenService tokens;
 
     @Test
     void 시작_전_상태를_복원한_뒤_준비되고_status에_보인다() {
@@ -92,7 +96,9 @@ class ApiStateIT {
     private HttpResponse<String> get(String path) {
         try (var client = HttpClient.newHttpClient()) {
             return client.send(
-                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                            .header("Authorization", "Bearer " + tokens.issue(1, "ADMIN").value())
+                            .build(),
                     HttpResponse.BodyHandlers.ofString());
         } catch (IOException | InterruptedException e) {
             throw new IllegalStateException(e);

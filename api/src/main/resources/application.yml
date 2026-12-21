@@ -67,6 +67,7 @@ auth:
   access-ttl-ms: 900000
   refresh-ttl-ms: 604800000
   bcrypt-strength: 12
+  map-public: true
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   configuration:

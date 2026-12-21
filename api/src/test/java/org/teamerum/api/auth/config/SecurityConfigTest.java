@@ -26,7 +26,7 @@ class SecurityConfigTest {
 
     @Test
     void CSRF_토큰_없이_보낸_POST가_보안_필터에서_막히지_않는다() throws Exception {
-        var response = send("POST", "/api/v1/no-such-endpoint");
+        var response = send("POST", "/api/v1/auth/signup");
 
         assertThat(response.statusCode()).isNotIn(401, 403);
     }

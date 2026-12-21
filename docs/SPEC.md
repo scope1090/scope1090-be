@@ -37,6 +37,7 @@
 | 2.13 | 2026-12-20 | 오염 주입 판정 기준(중복 기대값 보정, 허용 오차, 기준 실행 2회 이상)과 주입 점의 집계 규칙(D38). 8.2, 9.2.3, 12장, 13장 P3 반영 |
 | 2.14 | 2026-12-21 | P6 인증 첫 구현: 저장소는 MyBatis와 스키마 접두사 사용, 오류 코드 `INVALID_CREDENTIALS`·`UNAUTHORIZED`·`EMAIL_ALREADY_EXISTS`, 비밀번호 72바이트 상한. 9.5.2, 15장 반영 |
 | 2.15 | 2026-12-21 | P6 리프레시 토큰: 불투명 난수 토큰, 로그인마다 가족(family) 생성, 재사용·동시 갱신 경쟁 시 가족 전체 폐기, 오류 코드 `INVALID_REFRESH_TOKEN`. 9.5.2, 15장 반영 |
+| 2.16 | 2026-12-21 | P6 역할별 접근 정책: 지도 REST는 기본 공개(`auth.map-public`으로 USER 이상 전환), Agent는 USER 이상, `/status`는 ADMIN, 정의되지 않은 경로는 기본 거부. 오류 코드 `FORBIDDEN`(403). `JWT_SECRET`이 없거나 32바이트 미만이면 기동 실패. 9.5.2, 15장 반영 |
 
 ---
 
@@ -730,6 +731,7 @@ return 1
 |------|-------------------------------------|
 | 400  | `INVALID_PARAMETER`, `INVALID_BBOX` |
 | 401  | `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `INVALID_REFRESH_TOKEN` |
+| 403  | `FORBIDDEN` (P6)                    |
 | 404  | `NOT_FOUND`                         |
 | 409  | `EMAIL_ALREADY_EXISTS` (P6)         |
 | 503  | `NOT_READY`, `UPSTREAM_UNAVAILABLE` |
@@ -1134,7 +1136,7 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 - 테이블 `users`, `refresh_tokens`, `agent_usage` — 정의는 `infra/mysql/init/01_schema.sql`(시각은 BIGINT epoch ms, 재사용
   탐지용 `family_id`). 사용자별 Agent 일일 한도의 "하루" 경계는 **KST**(D12).
 - 비밀번호: BCrypt(strength 12) 또는 Argon2. 정책: 최소 10자, 최대 72바이트(BCrypt 한계). 이메일은 앞뒤 공백을 제거하고 소문자로 저장한다.
-- 토큰: **액세스 JWT 15분**(HS256, 서명 비밀키는 환경변수 `JWT_SECRET`, 32바이트 이상), **리프레시 토큰 7일**(DB에는 **해시만** 저장, 사용 시 **회전**, 로그아웃/재사용 감지 시 폐기).
+- 토큰: **액세스 JWT 15분**(HS256, 서명 비밀키는 환경변수 `JWT_SECRET`, 32바이트 이상. 없거나 짧으면 api가 기동하지 않는다), **리프레시 토큰 7일**(DB에는 **해시만** 저장, 사용 시 **회전**, 로그아웃/재사용 감지 시 폐기).
 
 | 엔드포인트                       | 설명                                                             |
 |-----------------------------|----------------------------------------------------------------|
@@ -1147,8 +1149,17 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 - 오류 응답은 9.5.2와 같은 형식이다. 이미 가입된 이메일은 409 `EMAIL_ALREADY_EXISTS`, 로그인 실패는 401 `INVALID_CREDENTIALS`, 토큰이 없거나 변조·만료됐거나 사용자가 삭제된 `/me` 요청은 401 `UNAUTHORIZED`다.
 - 리프레시 토큰이 없거나 만료·폐기·재사용된 경우는 모두 같은 401 `INVALID_REFRESH_TOKEN`이다. 이미 사용된 토큰을 다시 보내거나 같은 토큰으로 동시에 갱신해 선점에 실패하면 같은 가족의 모든 토큰을 폐기한다. 로그아웃해도 이미 발급된 액세스 토큰은 만료(최대 15분)까지 유효하다.
 - 로그인 실패 메시지는 **계정 존재 여부를 구분하지 않는다**(`INVALID_CREDENTIALS`). 로그인 레이트 리밋: IP+이메일 기준 분당 5회.
-- 접근 정책: 지도 데이터 REST/WebSocket은 공개 읽기(설정으로 인증 필수 전환 가능), **Agent 엔드포인트는 USER 이상**, 내부 상태 조회는 ADMIN. 사용자별 Agent 일일 할당량(기본
-  50회).
+- 접근 정책(역할은 액세스 토큰의 `role` 클레임, 역할을 바꾸면 다음 토큰 갱신부터 적용):
+
+  | 경로 | 익명 | USER | ADMIN |
+  |------|------|------|-------|
+  | `/api/v1/auth/**`, `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**`, `/error`, `/ws/aircraft` | 허용 | 허용 | 허용 |
+  | `/api/v1/aircraft/**`, `/api/v1/airports/**`, `/api/v1/events` | 허용(`auth.map-public=true`, 기본) | 허용 | 허용 |
+  | `/api/v1/agent/**`, `/api/v1/me` | 401 | 허용 | 허용 |
+  | `/api/v1/status` | 401 | 403 | 허용 |
+  | 그 밖의 경로 | 401 | 403 | 403 |
+
+  `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket 인증은 아래 별도 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량(기본 50회).
 - WebSocket 인증: 연결 후 첫 메시지 `{"type":"auth","token":"..."}` (URL 쿼리에 토큰을 넣지 않는다). 미인증 상태에서는 공개 데이터 구독만 허용.
 - 보안 기본: CORS 허용 오리진 설정, HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지.
 - 테스트: 가입/로그인/갱신/로그아웃 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.
