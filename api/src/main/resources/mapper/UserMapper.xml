@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.teamerum.api.auth.repository.UserMapper">
+
+    <insert id="insert">
+        INSERT INTO scope1090_auth.users (email, password_hash, display_name, role, created_ms)
+        VALUES (#{email}, #{passwordHash}, #{displayName}, #{role}, #{createdMs})
+    </insert>
+
+    <select id="findByEmail" resultType="org.teamerum.api.auth.repository.UserRow">
+        SELECT id, email, password_hash, display_name, role, created_ms
+        FROM scope1090_auth.users
+        WHERE email = #{email}
+    </select>
+
+    <select id="findById" resultType="org.teamerum.api.auth.repository.UserRow">
+        SELECT id, email, password_hash, display_name, role, created_ms
+        FROM scope1090_auth.users
+        WHERE id = #{id}
+    </select>
+</mapper>
