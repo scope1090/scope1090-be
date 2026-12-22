@@ -83,7 +83,7 @@
 ## D17. 데이터 소스 (2026-12-13)
 - **결정**: 실시간 주 소스는 adsb.fi v3, 예비는 adsb.lol(응답 형태가 같아 같은 파서). 리플레이는 adsb.lol 과거 기록(`globe_history`, ODbL 1.0). OpenSky는 예약으로 두고 `SourceAdapter` 포트만 준비하며 어댑터는 만들지 않는다. airplanes.live(API 키 필요), ADS-B Exchange(월 1회 샘플만), FlightAware(유료)는 사용하지 않는다. SPEC의 이전 기술(OpenSky 기본 라이브, ADS-B Exchange 리플레이)을 대체한다.
 - **이유**: 키 없이 무료로 호출할 수 있고 한국 상공 한 번에 약 100대를 받는다. 실제 호출로 응답 구조를 확인했다. 리플레이 데이터는 한국 구간 하루 약 102만 점이라 부하 시험에 충분하다. OpenSky는 OAuth, 단위 변환, 크레딧 관리가 필요해 한 줄 연결(P1)에는 과하다.
-- **영향**: collector(`AdsbAdapter`, `ReplayRunner`), `AircraftReport.source` 값(`adsb_fi`, `adsb_lol`, `replay`), SPEC 9.2, 10, 13, 17장, 프론트 출처 표기(adsb.fi 링크 필수).
+- **영향**: collector(`AdsbAdapter`, 리플레이는 D20), `AircraftReport.source` 값(`adsb_fi`, `adsb_lol`, `replay`), SPEC 9.2, 10, 13, 17장, 프론트 출처 표기(adsb.fi 링크 필수).
 
 ## D18. 수집 중복·충돌·범위 규칙 (2026-12-13)
 - **결정**: (1) `ts_event_ms = now − round(seen_pos×1000)`. (2) 같은 `(icao24, ts_event_ms)`는 중복이며, 값이 달라도 **먼저 온 값을 유지**하고 `processor_key_conflicts_total`로 센다. (3) 같은 좌표라도 `ts_event_ms`가 다르면 새 점으로 저장한다. (4) `alt_baro == "ground"`이면 `alt_baro_ft`를 생략하고 `on_ground=true`. (5) 실시간 수집은 반경 250nm 원 두 개(중심 (36.0,125.0), (36.0,130.0))로 bbox(D13)를 덮고 bbox 밖은 collector에서 폐기한다. (6) `AircraftReport`에 선택 필드 `sig_type`을 추가한다. (7) 원 두 개에 같은 `hex`가 모두 있으면 `ts_event_ms`가 큰 점을 쓴다(먼저 온 값 규칙은 서로 다른 라운드와 소스 사이의 같은 `(icao24, ts_event_ms)`에만 적용).

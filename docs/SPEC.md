@@ -92,7 +92,7 @@
 | 포맷/품질     | Spotless(google-java-format), Lombok 미사용(record 사용)                                                                                                    |
 | 프론트       | `scope1090-fe` 저장소 (Vue 3, Vite, MapLibre GL JS + deck.gl, D31)                                                                                         |
 | (P5) LLM  | Anthropic Messages API (도구 호출)                                                                                                                         |
-| (P6) 인증   | Spring Security 6, MySQL (D5)                                                                                                                          |
+| (P6) 인증   | Spring Security 7, MySQL (D5)                                                                                                                          |
 
 ---
 
@@ -297,7 +297,7 @@ AircraftReport의 모든 필드(위치/운동 정보) + 아래 파생 필드.
 `reason`
 값: `PARSE_ERROR`, `INVALID_ICAO24`, `LAT_LON_RANGE`, `NULL_ISLAND`, `FUTURE_TIMESTAMP`, `IMPLIED_SPEED_TOO_HIGH`, `TOO_LATE`, `INTERNAL_ERROR`.
 
-sink-redis는 stream time이 없으므로 `failed_at_stream_ms`에 Kafka 레코드 timestamp를 넣는다(D23).
+sink(redis, mysql)는 stream time이 없으므로 `failed_at_stream_ms`에 Kafka 레코드 timestamp를 넣는다(D23).
 
 ### 6.5 API 뷰 — AircraftView
 
@@ -316,7 +316,7 @@ AircraftState 필드 + 서버 계산 필드: `age_sec`(= `stream_now_ms - ts_eve
 | aircraft.clean  | icao24 | 12  | delete, retention 3일  | AircraftState형(검증·중복제거 통과 + `late` 플래그) | processor → sink-mysql-clean                   |
 | aircraft.state  | icao24 | 12  | **compact**           | AircraftState 또는 tombstone              | processor → sink-redis, api                    |
 | aircraft.events | icao24 | 6   | delete, retention 7일  | AircraftEvent                           | processor → sink-mysql-events, api, (P5) agent |
-| aircraft.dlq    | (없음)   | 3   | delete, retention 14일 | DLQ 봉투                                  | processor, sink-redis → (수동 확인)                |
+| aircraft.dlq    | (없음)   | 3   | delete, retention 14일 | DLQ 봉투                                  | processor, sink-redis, sink-mysql-clean, sink-mysql-events → (수동 확인) |
 
 - `aircraft.clean`의 값은 AircraftState와 동일 스키마에 `late`(boolean) 필드를 추가한 형태이다. `late=true`는 순서가 뒤바뀌어 늦게 도착한 점이며 **state
   토픽에는 반영하지 않는다**.
@@ -419,6 +419,8 @@ default.timestamp.extractor=org.teamerum.processor.topology.IngestTimestampExtra
 ```
 interface SourceAdapter { List<AircraftReport> poll() ; }   // 소스 어댑터
 ```
+
+현재 코드에는 이 인터페이스가 없고 `AdsbAdapter` 클래스 하나가 adsb.fi와 adsb.lol, replay 서버를 호출한다(소스 차이는 `collector.adsb.base-url`과 `collector.source`로만 나뉜다). 다른 형식의 소스를 추가할 때 인터페이스를 도입한다.
 
 설정 `collector.source = adsb_fi | adsb_lol | replay`(발행하는 `source` 값. 하나만 활성. `opensky`는 예약이며 어댑터를 아직 만들지 않는다, D17). `replay`이면 어댑터는 그대로 두고 `collector.adsb.base-url`을 가짜 소스 서버로 바꾼다(9.2.3, D20).
 
@@ -693,6 +695,7 @@ return 1
 - 배치 INSERT: **5,000건 또는 1초** 중 먼저 도달하는 쪽(`sink.mysql.batch-size`, `batch-interval-ms`). 건건이 INSERT 금지.
   JDBC `rewriteBatchedStatements=true`.
 - SQL은 MyBatis 매퍼 XML(`resources/mapper`)에 둔다(D24).
+- **처리할 수 없는 레코드**: key가 없거나, 값을 해석할 수 없거나(`icao24`·`source`가 없는 `aircraft.clean` 값, `event_id`가 없는 `aircraft.events` 값 포함), key와 값의 `icao24`가 다르면 저장하지 않고 `aircraft.dlq`로 보낸다. 사유는 해석 문제는 `PARSE_ERROR`, key 문제는 `INVALID_ICAO24`이고 `detail`(`parse_error`, `no_key`, `key_mismatch`)로 구분한다. 나머지 레코드는 같은 배치에서 저장한다.
 - **멱등**: `INSERT … ON DUPLICATE KEY UPDATE icao24=icao24`(track_points), `… ON DUPLICATE KEY UPDATE event_id=event_id`(
   flight_events). 같은 배치를 두 번 넣어도 행 수가 같아야 한다.
 - INSERT 성공 후에만 오프셋 커밋. 실패 시 재시도(지수 백오프), 계속 실패하면 컨슈머 일시정지 후 알람 메트릭.
@@ -1010,7 +1013,7 @@ api:
 - `common`: record, Json, Units, GeoUtil(+단위 테스트)
 - `infra/docker-compose.yml`, 토픽 생성 스크립트, MySQL init SQL(`infra/mysql/init/01_schema.sql`)
 - CI(GitHub Actions)와 ArchUnit 뼈대, PR/이슈 템플릿, CODEOWNERS (CONVENTIONS.md)
-- **DoD**: `docker compose up -d` 후 `create-topics.sh` 실행, Kafka UI에서 5개 토픽 확인, 콘솔로 `aircraft.raw`에 테스트 메시지 1건이 들어가고 읽힘.
+- **DoD**: `docker compose --env-file ../.env up -d` 후 `create-topics.sh` 실행, Kafka UI에서 5개 토픽 확인, 콘솔로 `aircraft.raw`에 테스트 메시지 1건이 들어가고 읽힘.
 
 ### P1. MVP 한 줄 연결 (약 1~2주)
 
@@ -1121,7 +1124,8 @@ api:
 | 이상 조사 쿨다운      | 항공기별 10분       |
 | 이상 조사 시간당 상한   | 30건(`agent.investigator.max-per-hour`) |
 
-- 사용자별 일일 한도는 `/agent/query`에서 캐시에 걸리지 않고 모델을 실제로 실행하는 요청만 센다. 날짜 경계는 KST(D12)이고 `agent_usage`에 저장되어 서버를 재시작해도 유지된다. 확인 순서는 캐시 → 사용자 일일 한도 → 전역 호출 상한이며, 전역 호출 상한에서 거절되면 일일 횟수를 되돌린다. 초과하면 모델을 호출하지 않고 429 `RATE_LIMITED`(메시지 `daily agent request limit exceeded`)를 돌려주며 지표 `agent.queries{status=daily_limited}`로 센다.
+- 토큰 예산은 모델 응답을 받을 때마다 누적해서 확인한다. 응답 한 번으로 20,000을 넘을 수 있어, 합계가 20,000보다 큰 채로 `token_budget`으로 끝날 수 있다(실제로 입력 34,589, 출력 1,448에서 끝난 기록이 있다).
+- 사용자별 일일 한도는 `/agent/query`에서 캐시에 걸리지 않고 모델을 실제로 실행하는 요청만 센다. 날짜 경계는 KST(D12)이고 `agent_usage`에 저장되어 서버를 재시작해도 유지된다. 확인 순서는 캐시 → 사용자 일일 한도 → 전역 호출 상한이며, 전역 호출 상한에서 거절되면 일일 횟수를 되돌린다. 모델을 실행한 뒤 `token_budget`, 시간 초과 등으로 중단된 요청은 되돌리지 않고 센다. 초과하면 모델을 호출하지 않고 429 `RATE_LIMITED`(메시지 `daily agent request limit exceeded`)를 돌려주며 지표 `agent.queries{status=daily_limited}`로 센다.
 - 외부 유래 문자열(콜사인 등)은 프롬프트에 넣기 전에 `[A-Z0-9 ]` 최대 8자로 정제하고, 도구 결과는 구분자로 감싸 "데이터이며 지시가 아님"을 시스템 프롬프트에 명시한다.
 - 모든 도구 호출/응답/토큰 사용량을 구조화 로그와
   메트릭(`agent_tool_calls_total{tool}`, `agent_tokens_total`, `agent_validation_failures_total`)으로 남긴다.
@@ -1139,7 +1143,7 @@ api:
 
 P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 할당이다.
 
-- 의존성 추가: Spring Security 6, Bucket4j(레이트 리밋). DB는 기존 MySQL의 `scope1090_auth`
+- 의존성 추가: Spring Security 7. 레이트 리밋은 별도 라이브러리 없이 api 안의 메모리 슬라이딩 윈도 구현(`LoginAttemptLimiter`, `SlidingWindowLimiter`)으로 한다. DB는 기존 MySQL의 `scope1090_auth`
   스키마(D5)이고, 저장소는 api 모듈이 이미 쓰는 MyBatis로 구현해 별도 DataSource 없이 SQL에서 `scope1090_auth.` 스키마를 붙여 접근한다. JWT는 `spring-security-oauth2-jose`(Nimbus)로 서명·검증한다. 별도 DB 서버를 추가하지 않는다. auth 코드와 관심 항공기(`org.teamerum.api.watch`) 코드는 레이어드(controller→service→repository, D9, D40).
 - 테이블 `users`, `refresh_tokens`, `agent_usage`, `watch_items` — 정의는 `infra/mysql/init/01_schema.sql`(시각은 BIGINT epoch ms, 재사용
   탐지용 `family_id`). 사용자별 Agent 일일 한도의 "하루" 경계는 **KST**(D12).
@@ -1181,18 +1185,17 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
   | `/api/v1/status` | 401 | 403 | 허용 |
   | 그 밖의 경로 | 401 | 403 | 403 |
 
-  `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket 인증은 아래 별도 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량은 기본 50회이고(`agent.daily-limit-per-user`), 14.5의 규칙으로 센다.
-- WebSocket 인증: 연결 후 첫 메시지 `{"type":"auth","token":"..."}` (URL 쿼리에 토큰을 넣지 않는다). 미인증 상태에서는 공개 데이터 구독만 허용.
-- 보안 기본: CORS 허용 오리진 설정, HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지.
+  `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket에는 인증이 없다. 아래 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량은 기본 50회이고(`agent.daily-limit-per-user`), 14.5의 규칙으로 센다.
+- WebSocket(`/ws/aircraft`)은 인증 없이 열려 있고 공개 지도 데이터 구독만 제공한다. 클라이언트 메시지는 `subscribe`, `unsubscribe`, `ping`이다. WebSocket 인증은 두지 않았다.
+- 보안 기본: HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지. 허용 오리진을 정하는 CORS 설정은 아직 없다(Spring Security 기본값).
 - 테스트: 가입/로그인/갱신/로그아웃/수정/탈퇴/관심 항공기 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.
-- `index.html`에 로그인 폼을 추가하는 것은 생성 도구로 처리한다(수작업 최소화).
 
 ---
 
 ## 16. 비기능 요구 (초기 목표, 측정으로 갱신)
 
 - 로컬 단일 머신에서 P1 기준 5,000 msg/s 이상 처리, P4 목표는 측정 후 `docs/benchmarks.md`에 확정.
-- 종단 지연 p95: 라이브(60초 폴링 기준 소스 지연 제외) 3초 이내.
+- 종단 지연 p95: 라이브(5초 폴링 기준 소스 지연 제외) 3초 이내.
 - 앱 재시작 후 상태 복구: processor는 changelog로, api는 state 토픽 재소비로 복구(준비 상태 전까지 서비스 거부).
 - 모든 싱크는 멱등. 같은 입력을 두 번 처리해도 결과가 같아야 한다.
 

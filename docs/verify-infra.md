@@ -6,7 +6,7 @@ prometheus, grafana, kafka-exporter 기동과 수집 확인 방법입니다(SPEC
 
 ```bash
 cd infra
-docker compose up -d
+docker compose --env-file ../.env up -d
 ```
 
 앱 4개는 호스트에서 `gradle bootRun`으로 실행합니다. prometheus는 `host.docker.internal:8080~8083`의 `/actuator/prometheus`와 `kafka-exporter:9308`을 15초 간격으로 수집합니다.
