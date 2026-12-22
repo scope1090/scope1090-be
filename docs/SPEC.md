@@ -420,6 +420,8 @@ default.timestamp.extractor=org.teamerum.processor.topology.IngestTimestampExtra
 interface SourceAdapter { List<AircraftReport> poll() ; }   // 소스 어댑터
 ```
 
+현재 코드에는 이 인터페이스가 없고 `AdsbAdapter` 클래스 하나가 adsb.fi와 adsb.lol, replay 서버를 호출한다(소스 차이는 `collector.adsb.base-url`과 `collector.source`로만 나뉜다). 다른 형식의 소스를 추가할 때 인터페이스를 도입한다.
+
 설정 `collector.source = adsb_fi | adsb_lol | replay`(발행하는 `source` 값. 하나만 활성. `opensky`는 예약이며 어댑터를 아직 만들지 않는다, D17). `replay`이면 어댑터는 그대로 두고 `collector.adsb.base-url`을 가짜 소스 서버로 바꾼다(9.2.3, D20).
 
 #### 9.2.1 adsb.fi 어댑터 (기본 라이브 소스)
@@ -1182,11 +1184,10 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
   | `/api/v1/status` | 401 | 403 | 허용 |
   | 그 밖의 경로 | 401 | 403 | 403 |
 
-  `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket 인증은 아래 별도 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량은 기본 50회이고(`agent.daily-limit-per-user`), 14.5의 규칙으로 센다.
-- WebSocket 인증: 연결 후 첫 메시지 `{"type":"auth","token":"..."}` (URL 쿼리에 토큰을 넣지 않는다). 미인증 상태에서는 공개 데이터 구독만 허용.
-- 보안 기본: CORS 허용 오리진 설정, HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지.
+  `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket에는 인증이 없다. 아래 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량은 기본 50회이고(`agent.daily-limit-per-user`), 14.5의 규칙으로 센다.
+- WebSocket(`/ws/aircraft`)은 인증 없이 열려 있고 공개 지도 데이터 구독만 제공한다. 클라이언트 메시지는 `subscribe`, `unsubscribe`, `ping`이다. WebSocket 인증은 두지 않았다.
+- 보안 기본: HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지. 허용 오리진을 정하는 CORS 설정은 아직 없다(Spring Security 기본값).
 - 테스트: 가입/로그인/갱신/로그아웃/수정/탈퇴/관심 항공기 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.
-- `index.html`에 로그인 폼을 추가하는 것은 생성 도구로 처리한다(수작업 최소화).
 
 ---
 
