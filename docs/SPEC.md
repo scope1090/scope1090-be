@@ -92,7 +92,7 @@
 | 포맷/품질     | Spotless(google-java-format), Lombok 미사용(record 사용)                                                                                                    |
 | 프론트       | `scope1090-fe` 저장소 (Vue 3, Vite, MapLibre GL JS + deck.gl, D31)                                                                                         |
 | (P5) LLM  | Anthropic Messages API (도구 호출)                                                                                                                         |
-| (P6) 인증   | Spring Security 6, MySQL (D5)                                                                                                                          |
+| (P6) 인증   | Spring Security 7, MySQL (D5)                                                                                                                          |
 
 ---
 
@@ -297,7 +297,7 @@ AircraftReport의 모든 필드(위치/운동 정보) + 아래 파생 필드.
 `reason`
 값: `PARSE_ERROR`, `INVALID_ICAO24`, `LAT_LON_RANGE`, `NULL_ISLAND`, `FUTURE_TIMESTAMP`, `IMPLIED_SPEED_TOO_HIGH`, `TOO_LATE`, `INTERNAL_ERROR`.
 
-sink-redis는 stream time이 없으므로 `failed_at_stream_ms`에 Kafka 레코드 timestamp를 넣는다(D23).
+sink(redis, mysql)는 stream time이 없으므로 `failed_at_stream_ms`에 Kafka 레코드 timestamp를 넣는다(D23).
 
 ### 6.5 API 뷰 — AircraftView
 
@@ -316,7 +316,7 @@ AircraftState 필드 + 서버 계산 필드: `age_sec`(= `stream_now_ms - ts_eve
 | aircraft.clean  | icao24 | 12  | delete, retention 3일  | AircraftState형(검증·중복제거 통과 + `late` 플래그) | processor → sink-mysql-clean                   |
 | aircraft.state  | icao24 | 12  | **compact**           | AircraftState 또는 tombstone              | processor → sink-redis, api                    |
 | aircraft.events | icao24 | 6   | delete, retention 7일  | AircraftEvent                           | processor → sink-mysql-events, api, (P5) agent |
-| aircraft.dlq    | (없음)   | 3   | delete, retention 14일 | DLQ 봉투                                  | processor, sink-redis → (수동 확인)                |
+| aircraft.dlq    | (없음)   | 3   | delete, retention 14일 | DLQ 봉투                                  | processor, sink-redis, sink-mysql-clean, sink-mysql-events → (수동 확인) |
 
 - `aircraft.clean`의 값은 AircraftState와 동일 스키마에 `late`(boolean) 필드를 추가한 형태이다. `late=true`는 순서가 뒤바뀌어 늦게 도착한 점이며 **state
   토픽에는 반영하지 않는다**.
@@ -693,6 +693,7 @@ return 1
 - 배치 INSERT: **5,000건 또는 1초** 중 먼저 도달하는 쪽(`sink.mysql.batch-size`, `batch-interval-ms`). 건건이 INSERT 금지.
   JDBC `rewriteBatchedStatements=true`.
 - SQL은 MyBatis 매퍼 XML(`resources/mapper`)에 둔다(D24).
+- **처리할 수 없는 레코드**: key가 없거나, 값을 해석할 수 없거나(`icao24`·`source`가 없는 `aircraft.clean` 값, `event_id`가 없는 `aircraft.events` 값 포함), key와 값의 `icao24`가 다르면 저장하지 않고 `aircraft.dlq`로 보낸다. 사유는 해석 문제는 `PARSE_ERROR`, key 문제는 `INVALID_ICAO24`이고 `detail`(`parse_error`, `no_key`, `key_mismatch`)로 구분한다. 나머지 레코드는 같은 배치에서 저장한다.
 - **멱등**: `INSERT … ON DUPLICATE KEY UPDATE icao24=icao24`(track_points), `… ON DUPLICATE KEY UPDATE event_id=event_id`(
   flight_events). 같은 배치를 두 번 넣어도 행 수가 같아야 한다.
 - INSERT 성공 후에만 오프셋 커밋. 실패 시 재시도(지수 백오프), 계속 실패하면 컨슈머 일시정지 후 알람 메트릭.
@@ -1139,7 +1140,7 @@ api:
 
 P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 할당이다.
 
-- 의존성 추가: Spring Security 6, Bucket4j(레이트 리밋). DB는 기존 MySQL의 `scope1090_auth`
+- 의존성 추가: Spring Security 7. 레이트 리밋은 별도 라이브러리 없이 api 안의 메모리 슬라이딩 윈도 구현(`LoginAttemptLimiter`, `SlidingWindowLimiter`)으로 한다. DB는 기존 MySQL의 `scope1090_auth`
   스키마(D5)이고, 저장소는 api 모듈이 이미 쓰는 MyBatis로 구현해 별도 DataSource 없이 SQL에서 `scope1090_auth.` 스키마를 붙여 접근한다. JWT는 `spring-security-oauth2-jose`(Nimbus)로 서명·검증한다. 별도 DB 서버를 추가하지 않는다. auth 코드와 관심 항공기(`org.teamerum.api.watch`) 코드는 레이어드(controller→service→repository, D9, D40).
 - 테이블 `users`, `refresh_tokens`, `agent_usage`, `watch_items` — 정의는 `infra/mysql/init/01_schema.sql`(시각은 BIGINT epoch ms, 재사용
   탐지용 `family_id`). 사용자별 Agent 일일 한도의 "하루" 경계는 **KST**(D12).
@@ -1192,7 +1193,7 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 ## 16. 비기능 요구 (초기 목표, 측정으로 갱신)
 
 - 로컬 단일 머신에서 P1 기준 5,000 msg/s 이상 처리, P4 목표는 측정 후 `docs/benchmarks.md`에 확정.
-- 종단 지연 p95: 라이브(60초 폴링 기준 소스 지연 제외) 3초 이내.
+- 종단 지연 p95: 라이브(5초 폴링 기준 소스 지연 제외) 3초 이내.
 - 앱 재시작 후 상태 복구: processor는 changelog로, api는 state 토픽 재소비로 복구(준비 상태 전까지 서비스 거부).
 - 모든 싱크는 멱등. 같은 입력을 두 번 처리해도 결과가 같아야 한다.
 
