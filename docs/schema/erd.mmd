@@ -62,7 +62,16 @@ erDiagram
         date usage_day PK
         int call_count
     }
+    watch_items {
+        bigint id PK
+        bigint user_id FK
+        char6 icao24
+        varchar memo
+        bigint created_ms
+        bigint updated_ms
+    }
     flight_events ||--o| event_analyses : "analyzed by (P5)"
     users ||--o{ refresh_tokens : has
     users ||--o{ agent_usage : "daily count"
+    users ||--o{ watch_items : "watches"
     track_points }o..o{ flight_events : "logical link via icao24 + time (no FK)"
