@@ -232,6 +232,38 @@ mysql -u scope1090 -p -e "SELECT COUNT(*) FROM scope1090_auth.users WHERE email=
 - 탈퇴한 뒤에는 같은 이메일 로그인 401 `INVALID_CREDENTIALS`, 이전 리프레시 토큰 401 `INVALID_REFRESH_TOKEN`, 이전 액세스 토큰으로 `/me` 401 `UNAUTHORIZED`이고, 같은 이메일로 다시 가입하면 201이다.
 - 탈퇴 요청은 로그인과 같은 시도 제한(같은 IP와 이메일, 기본 분당 5회)에 들어간다. 한도를 넘으면 올바른 비밀번호도 429 `RATE_LIMITED`이고 계정은 남는다. 한도를 낮춰 확인하려면 `--auth.login-limit-per-minute=3`으로 실행한다. 탈퇴 시도가 같은 한도를 쓰므로 같은 IP에서 그 이메일로 로그인하는 것도 1분간 429가 된다.
 
+## 관심 항공기
+
+로그인한 회원 두 명(A, B)의 `access_token`을 쓴다.
+
+```bash
+curl -s -X POST localhost:8080/api/v1/watch-items -H "Authorization: Bearer <A access_token>" \
+  -H 'Content-Type: application/json' -d '{"icao24":"71BE1C","memo":"자주 지나감"}'   # 201, icao24는 71be1c로 정규화
+curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/watch-items -H "Authorization: Bearer <A access_token>" \
+  -H 'Content-Type: application/json' -d '{"icao24":"71be1c"}'                          # 409 ALREADY_WATCHED
+curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/v1/watch-items -H "Authorization: Bearer <A access_token>" \
+  -H 'Content-Type: application/json' -d '{"icao24":"zzzzzz"}'                          # 400 INVALID_PARAMETER
+curl -s "localhost:8080/api/v1/watch-items" -H "Authorization: Bearer <B access_token>"   # A의 항목이 보이고 memo 키는 없다
+curl -s "localhost:8080/api/v1/watch-items?mine=true" -H "Authorization: Bearer <A access_token>"   # A의 항목만, memo 포함, mine=true
+curl -s localhost:8080/api/v1/watch-items/<id> -H "Authorization: Bearer <A access_token>"           # 상세
+curl -s -X PATCH localhost:8080/api/v1/watch-items/<id> -H "Authorization: Bearer <A access_token>" \
+  -H 'Content-Type: application/json' -d '{"memo":"수정한 메모"}'                       # 200
+curl -s -o /dev/null -w '%{http_code}\n' -X PATCH localhost:8080/api/v1/watch-items/<id> -H "Authorization: Bearer <B access_token>" \
+  -H 'Content-Type: application/json' -d '{"memo":"x"}'                                 # 403 FORBIDDEN
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE localhost:8080/api/v1/watch-items/<id> -H "Authorization: Bearer <B access_token>"   # 403 FORBIDDEN
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE localhost:8080/api/v1/watch-items/<id> -H "Authorization: Bearer <A access_token>"   # 204
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/watch-items/<id> -H "Authorization: Bearer <A access_token>"            # 404 NOT_FOUND
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/v1/watch-items                                                              # 401 UNAUTHORIZED
+```
+
+- 목록은 `updated_ms` 내림차순이고 `limit`은 기본 50·최대 100, `offset`은 기본 0이다. 범위를 벗어나면 400이다.
+- 한 회원이 100개를 넘게 담으려 하면 409 `WATCH_LIMIT_EXCEEDED`다.
+- 회원이 탈퇴하면 항목도 함께 지워진다.
+
+```bash
+mysql -u scope1090 -p -e "SELECT COUNT(*) FROM scope1090_auth.watch_items WHERE user_id=<A의 id>"   # 탈퇴 전 1 이상, 탈퇴 뒤 0
+```
+
 ## 역할별 접근
 
 ADMIN 계정은 가입 API로 만들 수 없다. 가입한 뒤 DB에서 역할을 직접 바꾼다.
