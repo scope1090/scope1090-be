@@ -35,9 +35,9 @@ adapter(Kafka, REST, WS, MySQL, Redis)  ──▶  port(인터페이스) / domai
 3. **포트(인터페이스)는 "바꿀 수 있어야 하거나 테스트에서 가짜로 바꿔야 하는 것"에만 둔다.** (저장소, 소스 어댑터) 나머지에 인터페이스를 남발하지 않는다(YAGNI).
 4. **앱끼리 코드를 import하지 않는다.** `collector`, `processor`, `sink`, `api`는 `common`만 의존한다.
 5. **`common`에는 Spring 빈이 없다.** record, 순수 유틸(`GeoUtil`, `Units`, `AirportIndex`)만 둔다.
-6. **인증(P6)만 레이어드**(controller → service → repository). DDD(애그리거트 등)는 쓰지 않는다.
+6. **인증(P6)과 관심 항공기(`api.watch`, D40)만 레이어드**(controller → service → repository). DDD(애그리거트 등)는 쓰지 않는다.
 7. **Kafka 리스너/Streams 토폴로지는 얇게.** 리스너는 "역직렬화 → 도메인/포트 호출 → ack"만 한다. 규칙 로직을 리스너 안에 쓰지 않는다.
-8. **쓰기 경로와 읽기 경로 분리**: `sink`만 DB/Redis에 쓰고, `api`는 읽기만 한다(예외: P6 users).
+8. **쓰기 경로와 읽기 경로 분리**: `sink`만 DB/Redis에 쓰고, `api`는 읽기만 한다(예외: P6 `scope1090_auth`의 `users`, `agent_usage`, `watch_items`).
 
 ### 이름 규칙
 - 앱 클래스: `CollectorApplication`, `ProcessorApplication`, `SinkApplication`, `ApiApplication`
