@@ -42,6 +42,7 @@
 | 2.18 | 2026-12-21 | 사용자별 Agent 일일 호출 한도(`agent.daily-limit-per-user`, 기본 50)와 `daily_limited` 지표. 14.1, 14.5, 15 반영 |
 | 2.19 | 2026-12-21 | 로그인 시도 횟수 제한: 접속 IP와 정규화한 이메일 조합마다 분당 5회(`auth.login-limit-per-minute`), 초과 시 429 `RATE_LIMITED`. 9.5.2, 15장 반영 |
 | 2.20 | 2026-12-22 | 회원 정보 수정(`PATCH /api/v1/me`)과 회원 탈퇴(`DELETE /api/v1/me`): 탈퇴는 `users` 행 삭제, 비밀번호 재입력, 로그인과 같은 시도 제한 적용(D39). 9.5.2, 15장 반영 |
+| 2.21 | 2026-12-22 | 도메인 데이터를 관심 항공기와 메모로 정하고 CRUD API 5개와 오류 코드 `ALREADY_WATCHED`·`WATCH_LIMIT_EXCEEDED` 추가, 전체 조회에서 메모는 작성자만 보임(D40). 9.5.2, 15장 반영 |
 
 ---
 
@@ -737,7 +738,7 @@ return 1
 | 401  | `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `INVALID_REFRESH_TOKEN` |
 | 403  | `FORBIDDEN` (P6)                    |
 | 404  | `NOT_FOUND`                         |
-| 409  | `EMAIL_ALREADY_EXISTS` (P6)         |
+| 409  | `EMAIL_ALREADY_EXISTS`, `ALREADY_WATCHED`, `WATCH_LIMIT_EXCEEDED` (P6) |
 | 503  | `NOT_READY`, `UPSTREAM_UNAVAILABLE` |
 | 429  | `RATE_LIMITED` (Agent 호출 한도, 로그인·탈퇴 시도 한도)  |
 | 500  | `INTERNAL_ERROR`                    |
@@ -1139,8 +1140,8 @@ api:
 P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 할당이다.
 
 - 의존성 추가: Spring Security 6, Bucket4j(레이트 리밋). DB는 기존 MySQL의 `scope1090_auth`
-  스키마(D5)이고, 저장소는 api 모듈이 이미 쓰는 MyBatis로 구현해 별도 DataSource 없이 SQL에서 `scope1090_auth.` 스키마를 붙여 접근한다. JWT는 `spring-security-oauth2-jose`(Nimbus)로 서명·검증한다. 별도 DB 서버를 추가하지 않는다. auth 코드는 레이어드(controller→service→repository, D9).
-- 테이블 `users`, `refresh_tokens`, `agent_usage` — 정의는 `infra/mysql/init/01_schema.sql`(시각은 BIGINT epoch ms, 재사용
+  스키마(D5)이고, 저장소는 api 모듈이 이미 쓰는 MyBatis로 구현해 별도 DataSource 없이 SQL에서 `scope1090_auth.` 스키마를 붙여 접근한다. JWT는 `spring-security-oauth2-jose`(Nimbus)로 서명·검증한다. 별도 DB 서버를 추가하지 않는다. auth 코드와 관심 항공기(`org.teamerum.api.watch`) 코드는 레이어드(controller→service→repository, D9, D40).
+- 테이블 `users`, `refresh_tokens`, `agent_usage`, `watch_items` — 정의는 `infra/mysql/init/01_schema.sql`(시각은 BIGINT epoch ms, 재사용
   탐지용 `family_id`). 사용자별 Agent 일일 한도의 "하루" 경계는 **KST**(D12).
 - 비밀번호: BCrypt(strength 12) 또는 Argon2. 정책: 최소 10자, 최대 72바이트(BCrypt 한계). 이메일은 앞뒤 공백을 제거하고 소문자로 저장한다.
 - 토큰: **액세스 JWT 15분**(HS256, 서명 비밀키는 환경변수 `JWT_SECRET`, 32바이트 이상. 없거나 짧으면 api가 기동하지 않는다), **리프레시 토큰 7일**(DB에는 **해시만** 저장, 사용 시 **회전**, 로그아웃/재사용 감지 시 폐기).
@@ -1154,6 +1155,11 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 | `GET /api/v1/me`            | 내 정보                                                           |
 | `PATCH /api/v1/me`          | `{display_name}` → 200, `GET /api/v1/me`와 같은 사용자 객체          |
 | `DELETE /api/v1/me`         | `{password}` → 204. 사용자 계정 삭제                              |
+| `POST /api/v1/watch-items`            | `{icao24, memo}` → 201 + 항목. 내 관심 항공기 추가                        |
+| `GET /api/v1/watch-items`             | 전체 회원의 항목 목록 `{count, items}`. `mine=true`, `limit`, `offset` |
+| `GET /api/v1/watch-items/{id}`        | 항목 상세                                                       |
+| `PATCH /api/v1/watch-items/{id}`      | `{memo}` → 200 + 항목. 본인 것만                                  |
+| `DELETE /api/v1/watch-items/{id}`     | 204. 본인 것만                                                    |
 
 - 오류 응답은 9.5.2와 같은 형식이다. 이미 가입된 이메일은 409 `EMAIL_ALREADY_EXISTS`, 로그인 실패는 401 `INVALID_CREDENTIALS`, 토큰이 없거나 변조·만료됐거나 사용자가 삭제된 `/me` 요청은 401 `UNAUTHORIZED`다.
 - 리프레시 토큰이 없거나 만료·폐기·재사용된 경우는 모두 같은 401 `INVALID_REFRESH_TOKEN`이다. 이미 사용된 토큰을 다시 보내거나 같은 토큰으로 동시에 갱신해 선점에 실패하면 같은 가족의 모든 토큰을 폐기한다. 로그아웃해도 이미 발급된 액세스 토큰은 만료(최대 15분)까지 유효하다.
@@ -1162,20 +1168,23 @@ P5 이후에 구현한다. 목적은 Agent 비용/남용 통제와 사용자별 
 - `PATCH /api/v1/me`는 `display_name`만 수정한다. 앞뒤 공백을 제거하고 1~50자를 검증하며(가입과 같은 규칙) 잘못되면 400 `INVALID_PARAMETER`(`details.param=display_name`)다. 이메일과 역할은 수정할 수 없고 요청에 있어도 반영하지 않는다.
 - `DELETE /api/v1/me`는 `{password}`를 로그인과 같은 방식으로 확인하고 `users` 행을 삭제해 204를 돌려준다. `refresh_tokens`, `agent_usage`는 `ON DELETE CASCADE`로 함께 지워지며 복구할 수 없다. 비밀번호가 틀리거나 없으면 401 `INVALID_CREDENTIALS`다. 비밀번호를 확인하기 전에 로그인과 같은 시도 제한(접속 IP와 인증된 사용자의 이메일 조합, 로그인과 같은 한도를 공유)으로 센다. 한도를 넘으면 비밀번호를 확인하지 않고 429 `RATE_LIMITED`다.
 - 탈퇴한 뒤 같은 이메일로 다시 가입할 수 있다. 이전 리프레시 토큰은 401 `INVALID_REFRESH_TOKEN`, 이전 액세스 토큰으로 `/me`를 부르면 401 `UNAUTHORIZED`다. 액세스 토큰 검증은 DB를 보지 않으므로 `/me` 외 경로에서는 만료(최대 15분)까지 통과한다.
+- 관심 항공기 항목은 `id`, `icao24`, `memo`, `created_ms`, `updated_ms`, `author {id, display_name}`, `mine`(요청자의 항목이면 true)으로 응답한다. 목록과 상세는 전체 회원의 항목을 보여주되 `memo`는 작성자 본인의 응답에만 담고 다른 회원에게는 키를 뺀다. 목록은 `updated_ms` 내림차순, `limit`은 기본 50·최대 100, `offset`은 기본 0이며 `mine=true`면 내 항목만 돌려준다.
+- `POST`의 `icao24`는 필수이며 `Icao24.of`로 정규화·검증하고(형식 오류는 400 `INVALID_PARAMETER`) 실제 존재 여부는 검증하지 않는다. `memo`는 선택이고 앞뒤 공백을 제거하며 최대 500자다. `icao24`는 수정할 수 없고 `PATCH`는 `memo`만 받는다.
+- 같은 항공기를 이미 담았으면 409 `ALREADY_WATCHED`, 한 회원이 100개를 넘게 담으면 409 `WATCH_LIMIT_EXCEEDED`, 없는 항목은 404 `NOT_FOUND`, 남의 항목의 수정·삭제는 403 `FORBIDDEN`이다. `limit`·`offset` 범위 오류는 400 `INVALID_PARAMETER`(`details.param`)다. 탈퇴한 사용자의 액세스 토큰으로 쓰기 요청을 하면 401 `UNAUTHORIZED`다. 회원이 탈퇴하면 항목도 함께 삭제된다(D40).
 - 접근 정책(역할은 액세스 토큰의 `role` 클레임, 역할을 바꾸면 다음 토큰 갱신부터 적용):
 
   | 경로 | 익명 | USER | ADMIN |
   |------|------|------|-------|
   | `/api/v1/auth/**`, `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**`, `/error`, `/ws/aircraft` | 허용 | 허용 | 허용 |
   | `/api/v1/aircraft/**`, `/api/v1/airports/**`, `/api/v1/events` | 허용(`auth.map-public=true`, 기본) | 허용 | 허용 |
-  | `/api/v1/agent/**`, `/api/v1/me` | 401 | 허용 | 허용 |
+  | `/api/v1/agent/**`, `/api/v1/me`, `/api/v1/watch-items/**` | 401 | 허용 | 허용 |
   | `/api/v1/status` | 401 | 403 | 허용 |
   | 그 밖의 경로 | 401 | 403 | 403 |
 
   `auth.map-public=false`면 지도 REST는 USER 이상만 허용하고 익명은 401이다. WebSocket 핸드셰이크는 이 설정과 무관하게 항상 열려 있다(WebSocket 인증은 아래 별도 항목). 토큰이 없거나 잘못되면 401 `UNAUTHORIZED`, 역할이 부족하면 403 `FORBIDDEN`이다. 정의되지 않은 경로는 404 대신 401 또는 403이다. ADMIN 계정은 가입 API로 만들지 않고 DB의 `users.role`을 직접 `ADMIN`으로 갱신한다. 사용자별 Agent 일일 할당량은 기본 50회이고(`agent.daily-limit-per-user`), 14.5의 규칙으로 센다.
 - WebSocket 인증: 연결 후 첫 메시지 `{"type":"auth","token":"..."}` (URL 쿼리에 토큰을 넣지 않는다). 미인증 상태에서는 공개 데이터 구독만 허용.
 - 보안 기본: CORS 허용 오리진 설정, HTTPS는 배포 시 프록시에서 종단, 비밀값 로그 출력 금지.
-- 테스트: 가입/로그인/갱신/로그아웃/수정/탈퇴 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.
+- 테스트: 가입/로그인/갱신/로그아웃/수정/탈퇴/관심 항공기 통합 테스트, 토큰 만료·변조·재사용, 레이트 리밋, 권한별 접근.
 - `index.html`에 로그인 폼을 추가하는 것은 생성 도구로 처리한다(수작업 최소화).
 
 ---
