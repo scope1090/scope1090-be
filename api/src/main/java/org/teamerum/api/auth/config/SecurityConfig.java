@@ -77,6 +77,7 @@ class SecurityConfig {
                     a.requestMatchers("/api/v1/status").hasRole(ADMIN);
                     a.requestMatchers("/api/v1/agent/**").hasAnyRole(USER, ADMIN);
                     a.requestMatchers("/api/v1/me").authenticated();
+                    a.requestMatchers("/api/v1/watch-items/**").hasAnyRole(USER, ADMIN);
                     a.anyRequest().denyAll();
                 })
                 .build();
