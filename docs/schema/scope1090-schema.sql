@@ -112,3 +112,16 @@ CREATE TABLE agent_usage (
   PRIMARY KEY (user_id, usage_day),
   CONSTRAINT fk_au_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+CREATE TABLE watch_items (
+  id         BIGINT NOT NULL AUTO_INCREMENT,
+  user_id    BIGINT NOT NULL,
+  icao24     CHAR(6) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '소문자 hex 6자',
+  memo       VARCHAR(500) NULL COMMENT '작성자에게만 보임',
+  created_ms BIGINT NOT NULL,
+  updated_ms BIGINT NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_wi_user_icao (user_id, icao24),
+  KEY ix_wi_updated (updated_ms, id),
+  CONSTRAINT fk_wi_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

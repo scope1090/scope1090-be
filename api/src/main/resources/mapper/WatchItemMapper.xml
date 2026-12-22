@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.teamerum.api.watch.repository.WatchItemMapper">
+
+    <sql id="columns">
+        w.id, w.user_id, u.display_name AS author_name, w.icao24, w.memo, w.created_ms, w.updated_ms
+    </sql>
+
+    <insert id="insert">
+        INSERT INTO scope1090_auth.watch_items (user_id, icao24, memo, created_ms, updated_ms)
+        VALUES (#{userId}, #{icao24}, #{memo}, #{nowMs}, #{nowMs})
+    </insert>
+
+    <select id="findId" resultType="long">
+        SELECT id FROM scope1090_auth.watch_items WHERE user_id = #{userId} AND icao24 = #{icao24}
+    </select>
+
+    <select id="findById" resultType="org.teamerum.api.watch.repository.WatchItemRow">
+        SELECT <include refid="columns"/>
+        FROM scope1090_auth.watch_items w
+        JOIN scope1090_auth.users u ON u.id = w.user_id
+        WHERE w.id = #{id}
+    </select>
+
+    <select id="findPage" resultType="org.teamerum.api.watch.repository.WatchItemRow">
+        SELECT <include refid="columns"/>
+        FROM scope1090_auth.watch_items w
+        JOIN scope1090_auth.users u ON u.id = w.user_id
+        <where>
+            <if test="userId != null">w.user_id = #{userId}</if>
+        </where>
+        ORDER BY w.updated_ms DESC, w.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByUser" resultType="int">
+        SELECT COUNT(*) FROM scope1090_auth.watch_items WHERE user_id = #{userId}
+    </select>
+
+    <update id="updateMemo">
+        UPDATE scope1090_auth.watch_items
+        SET memo = #{memo}, updated_ms = #{nowMs}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM scope1090_auth.watch_items WHERE id = #{id}
+    </delete>
+</mapper>
